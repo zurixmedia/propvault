@@ -1,4 +1,4 @@
-@import "tailwindcss/base";
+@import "tailwindcss";
 
 :root {
   --pv-navy: #0b1f26;

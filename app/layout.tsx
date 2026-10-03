@@ -18,8 +18,16 @@ const jetBrainsMono = JetBrains_Mono({
   subsets: ["latin"],
 });
 
-<body
-  className={`${fraunces.variable} ${outfit.variable} ${jetBrainsMono.variable}`}
->
-  {children}
-</body>;
+export default function RootLayout({
+  children,
+}: Readonly<{ children: React.ReactNode }>) {
+  return (
+    <html lang="en">
+      <body
+        className={`${fraunces.variable} ${outfit.variable} ${jetBrainsMono.variable}`}
+      >
+        {children}
+      </body>
+    </html>
+  );
+}
