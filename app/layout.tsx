@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Fraunces, Outfit, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { Children } from "react";
+import Navbar from "./components/layout/Navbar";
 
 const fraunces = Fraunces({
   variable: "--font-fraunces",
@@ -26,6 +27,7 @@ export default function RootLayout({
       <body
         className={`${fraunces.variable} ${outfit.variable} ${jetBrainsMono.variable}`}
       >
+        <Navbar />
         {children}
       </body>
     </html>
