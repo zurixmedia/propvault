@@ -7,9 +7,9 @@ export default function Home() {
         </p>
 
         <h1 className="font-display mt-6 text-5xl md-text-7xl">
-          Property Information,
+          Buy or rent property
           <br />
-          made transparent.
+          with complete information.
         </h1>
 
         <p className="mt-6 max-w-2xl text-lg text-white/70">
