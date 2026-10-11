@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getPublishedProperties } from "@/lib/data/properties";
 import type { Property, ListingType } from "@/lib/types/property";
 
@@ -98,9 +99,10 @@ export default async function PropertiesPage() {
                 property.size_sqm !== null;
 
               return (
-                <article
+                <Link
                   key={property.id}
-                  className="flex flex-col justify-between rounded-xl border border-white/10 bg-white/[0.03] p-6 transition-colors hover:border-white/20"
+                  href={`/properties/${property.id}`}
+                  className="group flex flex-col justify-between rounded-xl border border-white/10 bg-white/[0.03] p-6 transition-colors hover:border-white/20 hover:bg-white/[0.05]"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-3">
@@ -112,7 +114,7 @@ export default async function PropertiesPage() {
                       </span>
                     </div>
 
-                    <h2 className="mt-3 font-display text-2xl font-semibold leading-snug text-[var(--pv-cream)]">
+                    <h2 className="mt-3 font-display text-2xl font-semibold leading-snug text-[var(--pv-cream)] transition-colors group-hover:text-[var(--pv-gold-light)]">
                       {property.title}
                     </h2>
 
@@ -170,7 +172,7 @@ export default async function PropertiesPage() {
                       )}
                     </div>
                   )}
-                </article>
+                </Link>
               );
             })}
           </div>
