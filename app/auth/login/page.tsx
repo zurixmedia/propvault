@@ -17,18 +17,24 @@ export default function LoginPage() {
     setLoading(true);
     setMessage("");
 
-    const { error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
+    try {
+      const { error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
 
-    if (error) {
-      setMessage(error.message);
-    } else {
-      setMessage("Login successful.");
+      if (error) {
+        setMessage(
+          "Unable to sign in with those credentials. Check your email and password and try again.",
+        );
+      } else {
+        setMessage("Login successful.");
+      }
+    } catch {
+      setMessage("Unable to sign in right now. Please try again.");
+    } finally {
+      setLoading(false);
     }
-
-    setLoading(false);
   }
 
   return (

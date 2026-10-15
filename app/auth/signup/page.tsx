@@ -17,18 +17,22 @@ export default function SignupPage() {
     setLoading(true);
     setMessage("");
 
-    const { error } = await supabase.auth.signUp({
-      email,
-      password,
-    });
+    try {
+      const { error } = await supabase.auth.signUp({
+        email,
+        password,
+      });
 
-    if (error) {
-      setMessage(error.message);
-    } else {
-      setMessage("Account created. Check your email to confirm your account.");
+      if (error) {
+        setMessage("Unable to create your account. Check your details and try again.");
+      } else {
+        setMessage("Account created. Check your email to confirm your account.");
+      }
+    } catch {
+      setMessage("Unable to create your account right now. Please try again.");
+    } finally {
+      setLoading(false);
     }
-
-    setLoading(false);
   }
 
   return (
