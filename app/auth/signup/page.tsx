@@ -21,6 +21,9 @@ export default function SignupPage() {
       const { error } = await supabase.auth.signUp({
         email,
         password,
+        options: {
+          emailRedirectTo: new URL("/auth/login", window.location.origin).toString(),
+        },
       });
 
       if (error) {

@@ -1,15 +1,48 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
-  const supabase = createClient();
+  const router = useRouter();
+  const supabase = useMemo(() => createClient(), []);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+
+    async function redirectAuthenticatedUser() {
+      try {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+
+        if (active && user) {
+          router.replace("/account");
+        }
+      } catch {
+        if (active) {
+          setMessage("Unable to verify your current session. Please sign in again.");
+        }
+      } finally {
+        if (active) {
+          setCheckingSession(false);
+        }
+      }
+    }
+
+    void redirectAuthenticatedUser();
+
+    return () => {
+      active = false;
+    };
+  }, [router, supabase]);
 
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -18,7 +51,7 @@ export default function LoginPage() {
     setMessage("");
 
     try {
-      const { error } = await supabase.auth.signInWithPassword({
+      const { data, error } = await supabase.auth.signInWithPassword({
         email,
         password,
       });
@@ -27,8 +60,10 @@ export default function LoginPage() {
         setMessage(
           "Unable to sign in with those credentials. Check your email and password and try again.",
         );
+      } else if (!data.session) {
+        setMessage("Sign in could not be completed. Please try again.");
       } else {
-        setMessage("Login successful.");
+        router.replace("/account");
       }
     } catch {
       setMessage("Unable to sign in right now. Please try again.");
@@ -55,6 +90,7 @@ export default function LoginPage() {
             id="email"
             type="email"
             required
+            disabled={loading || checkingSession}
             value={email}
             onChange={(event) => setEmail(event.target.value)}
             className="mt-2 w-full rounded-md border border-white/20 bg-white/5 px-4 py-3"
@@ -70,6 +106,7 @@ export default function LoginPage() {
             id="password"
             type="password"
             required
+            disabled={loading || checkingSession}
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             className="mt-2 w-full rounded-md border border-white/20 bg-white/5 px-4 py-3"
@@ -78,10 +115,14 @@ export default function LoginPage() {
 
         <button
           type="submit"
-          disabled={loading}
+          disabled={loading || checkingSession}
           className="w-full rounded-md bg-[var(--pv-gold)] px-4 py-3 font-medium text-[var(--pv-navy)] disabled:opacity-50"
         >
-          {loading ? "Signing in..." : "Sign in"}
+          {checkingSession
+            ? "Checking session..."
+            : loading
+              ? "Signing in..."
+              : "Sign in"}
         </button>
       </form>
 
