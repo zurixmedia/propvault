@@ -17,43 +17,23 @@ export default function PropertiesError({ error, reset, retry }: ErrorProps) {
   const handleRetry = retry || reset;
 
   return (
-    <main className="min-h-screen px-6 py-16">
+    <main className="min-h-screen bg-[#f7f5ef] px-5 py-12 text-[#0b1f26] sm:px-8 sm:py-16">
       <div className="mx-auto max-w-7xl">
-        <h1 className="font-display text-5xl">Properties</h1>
-        <p className="mt-4 text-white/70">Browse disclosed properties.</p>
-
-        <div className="mt-12 rounded-xl border border-red-500/20 bg-red-950/20 p-8 text-center sm:p-12">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-red-500/10 text-red-400">
-            <svg
-              className="h-6 w-6"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-              />
-            </svg>
-          </div>
-
-          <h2 className="mt-4 font-display text-2xl font-semibold text-[var(--pv-cream)]">
+        <div className="rounded-2xl border border-[#e6e1d7] bg-white px-6 py-12 text-center shadow-sm sm:px-12">
+          <h1 className="font-display text-3xl font-semibold">
             Unable to Load Properties
-          </h2>
+          </h1>
 
-          <p className="mx-auto mt-2 max-w-md text-sm text-white/70">
-            A temporary issue occurred while retrieving published property listings.
-            Please try again later.
+          <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-[#58676a]">
+            A temporary issue occurred while retrieving published property
+            listings. Please try again.
           </p>
 
           {handleRetry && (
             <button
               type="button"
               onClick={() => handleRetry()}
-              className="mt-6 rounded-md bg-[var(--pv-gold)] px-5 py-2.5 text-sm font-medium text-[var(--pv-navy)] transition-opacity hover:opacity-90"
+              className="mt-6 min-h-11 rounded-lg bg-[#0b1f26] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#183b44]"
             >
               Try Again
             </button>

@@ -31,6 +31,16 @@ body {
   font-family: var(--font-outfit), sans-serif;
 }
 
+::selection {
+  background: var(--pv-gold-light);
+  color: var(--pv-navy);
+}
+
+:focus-visible {
+  outline: 2px solid var(--pv-gold);
+  outline-offset: 3px;
+}
+
 .font-display {
   font-family: var(--font-fraunces), serif;
 }

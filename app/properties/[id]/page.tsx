@@ -17,9 +17,7 @@ function formatListingType(type: ListingType): string {
 }
 
 function formatCurrency(amount: number): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
+  return new Intl.NumberFormat("en-NG", {
     maximumFractionDigits: 0,
   }).format(amount);
 }
@@ -115,9 +113,6 @@ export default async function PropertyDetailPage({
             <span className="rounded-full border border-[var(--pv-gold)]/30 bg-[var(--pv-gold)]/10 px-3 py-0.5 font-data text-xs uppercase tracking-wide text-[var(--pv-gold)]">
               {formatListingType(property.listing_type)}
             </span>
-            <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-0.5 font-data text-xs uppercase tracking-wide text-emerald-400">
-              Disclosed
-            </span>
           </div>
 
           <h1 className="mt-4 font-display text-4xl font-bold leading-tight text-[var(--pv-cream)] sm:text-5xl">
@@ -161,6 +156,11 @@ export default async function PropertyDetailPage({
               <p className="mt-1 font-display text-3xl font-semibold text-[var(--pv-gold-light)] sm:text-4xl">
                 {priceDisplay}
               </p>
+              {(property.price !== null || property.rent_price !== null) && (
+                <p className="mt-1 text-xs text-white/50">
+                  Currency not specified in listing data
+                </p>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-6 border-t border-white/10 pt-4 font-data text-sm text-white/70 sm:border-t-0 sm:pt-0">

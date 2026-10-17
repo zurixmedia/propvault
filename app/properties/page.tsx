@@ -1,182 +1,174 @@
 import Link from "next/link";
+import PropertyCard from "@/app/components/properties/PropertyCard";
 import { getPublishedProperties } from "@/lib/data/properties";
-import type { Property, ListingType } from "@/lib/types/property";
 
-function formatListingType(type: ListingType): string {
-  switch (type) {
-    case "SALE":
-      return "For Sale";
-    case "RENT":
-      return "For Rent";
-    case "BOTH":
-      return "Sale & Rent";
-    default:
-      return type;
-  }
+type SearchParams = {
+  q?: string | string[];
+  type?: string | string[];
+};
+
+function firstValue(value: string | string[] | undefined): string {
+  return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
 }
 
-function formatCurrency(amount: number): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 0,
-  }).format(amount);
-}
-
-function formatPrice(property: Property): string {
-  if (property.listing_type === "RENT") {
-    return property.rent_price !== null
-      ? `${formatCurrency(property.rent_price)} / mo`
-      : "Rent on inquiry";
-  }
-
-  if (property.listing_type === "SALE") {
-    return property.price !== null
-      ? formatCurrency(property.price)
-      : "Price on inquiry";
-  }
-
-  // ListingType === "BOTH"
-  if (property.price !== null && property.rent_price !== null) {
-    return `${formatCurrency(property.price)} · ${formatCurrency(property.rent_price)} / mo`;
-  }
-  if (property.price !== null) {
-    return formatCurrency(property.price);
-  }
-  if (property.rent_price !== null) {
-    return `${formatCurrency(property.rent_price)} / mo`;
-  }
-  return "Price on inquiry";
-}
-
-function formatLocation(property: Property): string | null {
-  const parts = [property.address, property.city, property.state, property.country].filter(Boolean);
-  return parts.length > 0 ? parts.join(", ") : null;
-}
-
-export default async function PropertiesPage() {
-  const properties = await getPublishedProperties();
+export default async function PropertiesPage({
+  searchParams,
+}: {
+  searchParams: Promise<SearchParams>;
+}) {
+  const params = await searchParams;
+  const city = firstValue(params.q).trim().slice(0, 100);
+  const selectedType = firstValue(params.type);
+  const listingType =
+    selectedType === "SALE" || selectedType === "RENT"
+      ? selectedType
+      : undefined;
+  const properties = await getPublishedProperties({ city, listingType });
+  const hasFilters = Boolean(city || listingType);
 
   return (
-    <main className="min-h-screen px-6 py-16">
-      <div className="mx-auto max-w-7xl">
-        <h1 className="font-display text-5xl">Properties</h1>
-        <p className="mt-4 text-white/70">Browse disclosed properties.</p>
+    <main className="min-h-screen bg-[#f7f5ef] text-[#0b1f26]">
+      <div className="mx-auto max-w-7xl px-5 py-10 sm:px-8 sm:py-14 lg:px-10">
+        <div className="max-w-3xl">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#806316]">
+            Property discovery
+          </p>
+          <h1 className="mt-3 font-display text-4xl font-semibold tracking-tight sm:text-5xl">
+            Find a place that fits.
+          </h1>
+          <p className="mt-3 text-base leading-7 text-[#58676a]">
+            Explore published homes by city and listing type.
+          </p>
+        </div>
 
-        {properties.length === 0 ? (
-          <div className="mt-12 rounded-xl border border-white/10 bg-white/[0.02] p-12 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-white/10 bg-white/5 text-white/50">
-              <svg
-                className="h-6 w-6"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
+        <form
+          action="/properties"
+          method="get"
+          role="search"
+          aria-label="Filter properties"
+          className="mt-8 grid gap-4 rounded-2xl border border-[#e6e1d7] bg-white p-4 shadow-[0_8px_24px_rgba(11,31,38,0.04)] sm:grid-cols-[minmax(0,1fr)_minmax(11rem,0.45fr)_auto] sm:items-end sm:p-5"
+        >
+          <div>
+            <label
+              htmlFor="property-city"
+              className="mb-2 block text-sm font-semibold text-[#263c42]"
+            >
+              City
+            </label>
+            <input
+              id="property-city"
+              name="q"
+              type="search"
+              maxLength={100}
+              defaultValue={city}
+              placeholder="Search by city"
+              className="min-h-12 w-full rounded-lg border border-[#d8d4cc] bg-white px-4 text-sm text-[#0b1f26] placeholder:text-[#788487] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="property-type"
+              className="mb-2 block text-sm font-semibold text-[#263c42]"
+            >
+              Listing type
+            </label>
+            <select
+              id="property-type"
+              name="type"
+              defaultValue={listingType ?? ""}
+              className="min-h-12 w-full rounded-lg border border-[#d8d4cc] bg-white px-4 text-sm text-[#0b1f26] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]"
+            >
+              <option value="">For sale or rent</option>
+              <option value="SALE">For sale</option>
+              <option value="RENT">For rent</option>
+            </select>
+          </div>
+
+          <div className="flex flex-wrap gap-3 sm:justify-end">
+            <button
+              type="submit"
+              className="min-h-12 flex-1 rounded-lg bg-[#0b1f26] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#183b44] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618] sm:flex-none"
+            >
+              Apply filters
+            </button>
+            {hasFilters && (
+              <Link
+                href="/properties"
+                className="inline-flex min-h-12 flex-1 items-center justify-center rounded-lg border border-[#d8d4cc] px-5 text-sm font-semibold text-[#263c42] hover:bg-[#f7f5ef] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618] sm:flex-none"
               >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={1.5}
-                  d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"
-                />
-              </svg>
+                Reset
+              </Link>
+            )}
+          </div>
+        </form>
+
+        <section
+          aria-labelledby="property-results-heading"
+          aria-live="polite"
+          className="mt-10"
+        >
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2
+                id="property-results-heading"
+                className="font-display text-2xl font-semibold"
+              >
+                {hasFilters ? "Matching properties" : "Published properties"}
+              </h2>
+              <p className="mt-1 text-sm text-[#68777a]">
+                {properties.length}{" "}
+                {properties.length === 1 ? "listing" : "listings"}
+                {city ? ` in or near ${city}` : ""}
+                {listingType === "SALE" ? " for sale" : ""}
+                {listingType === "RENT" ? " for rent" : ""}
+              </p>
             </div>
-            <h2 className="mt-4 font-display text-2xl font-semibold text-[var(--pv-cream)]">
-              No Published Properties
-            </h2>
-            <p className="mx-auto mt-2 max-w-md text-sm text-white/70">
-              There are currently no disclosed properties available for viewing. Please check back later.
-            </p>
+            {hasFilters && (
+              <div className="flex flex-wrap gap-2" aria-label="Active filters">
+                {city && (
+                  <span className="rounded-full border border-[#d8d4cc] bg-white px-3 py-1.5 text-xs font-medium text-[#46585c]">
+                    City: {city}
+                  </span>
+                )}
+                {listingType && (
+                  <span className="rounded-full border border-[#d8d4cc] bg-white px-3 py-1.5 text-xs font-medium text-[#46585c]">
+                    {listingType === "SALE" ? "For sale" : "For rent"}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
-        ) : (
-          <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {properties.map((property) => {
-              const location = formatLocation(property);
-              const priceDisplay = formatPrice(property);
-              const hasSpecs =
-                property.bedrooms !== null ||
-                property.bathrooms !== null ||
-                property.size_sqm !== null;
 
-              return (
+          {properties.length > 0 ? (
+            <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {properties.map((property) => (
+                <PropertyCard key={property.id} property={property} />
+              ))}
+            </div>
+          ) : (
+            <div className="mt-6 rounded-2xl border border-dashed border-[#d6d0c4] bg-white/70 px-6 py-12 text-center sm:px-10">
+              <h3 className="font-display text-2xl font-semibold">
+                {hasFilters
+                  ? "No properties match those filters"
+                  : "No published properties yet"}
+              </h3>
+              <p className="mx-auto mt-3 max-w-lg text-sm leading-6 text-[#58676a]">
+                {hasFilters
+                  ? "Try another city or listing type, or reset your search to see all published properties."
+                  : "There are no published listings available right now. Please check back soon."}
+              </p>
+              {hasFilters && (
                 <Link
-                  key={property.id}
-                  href={`/properties/${property.id}`}
-                  className="group flex flex-col justify-between rounded-xl border border-white/10 bg-white/[0.03] p-6 transition-colors hover:border-white/20 hover:bg-white/[0.05]"
+                  href="/properties"
+                  className="mt-6 inline-flex min-h-11 items-center rounded-lg bg-[#0b1f26] px-5 text-sm font-semibold text-white hover:bg-[#183b44] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]"
                 >
-                  <div>
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="font-data text-xs uppercase tracking-wider text-white/50">
-                        {property.property_type || "Property"}
-                      </span>
-                      <span className="rounded-full border border-[var(--pv-gold)]/30 bg-[var(--pv-gold)]/10 px-2.5 py-0.5 font-data text-xs uppercase tracking-wide text-[var(--pv-gold)]">
-                        {formatListingType(property.listing_type)}
-                      </span>
-                    </div>
-
-                    <h2 className="mt-3 font-display text-2xl font-semibold leading-snug text-[var(--pv-cream)] transition-colors group-hover:text-[var(--pv-gold-light)]">
-                      {property.title}
-                    </h2>
-
-                    {location && (
-                      <p className="mt-2 flex items-center gap-1.5 text-sm text-white/70">
-                        <svg
-                          className="h-4 w-4 shrink-0 text-white/40"
-                          fill="none"
-                          stroke="currentColor"
-                          viewBox="0 0 24 24"
-                          aria-hidden="true"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={1.5}
-                            d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
-                          />
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={1.5}
-                            d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"
-                          />
-                        </svg>
-                        <span>{location}</span>
-                      </p>
-                    )}
-
-                    <p className="mt-4 font-display text-2xl font-semibold text-[var(--pv-gold-light)]">
-                      {priceDisplay}
-                    </p>
-
-                    {property.description && (
-                      <p className="mt-3 line-clamp-2 text-sm text-white/60">
-                        {property.description}
-                      </p>
-                    )}
-                  </div>
-
-                  {hasSpecs && (
-                    <div className="mt-6 flex items-center gap-4 border-t border-white/10 pt-4 font-data text-xs text-white/60">
-                      {property.bedrooms !== null && (
-                        <span>
-                          {property.bedrooms} {property.bedrooms === 1 ? "bed" : "beds"}
-                        </span>
-                      )}
-                      {property.bathrooms !== null && (
-                        <span>
-                          {property.bathrooms} {property.bathrooms === 1 ? "bath" : "baths"}
-                        </span>
-                      )}
-                      {property.size_sqm !== null && (
-                        <span>{Number(property.size_sqm).toLocaleString()} m²</span>
-                      )}
-                    </div>
-                  )}
+                  Reset filters
                 </Link>
-              );
-            })}
-          </div>
-        )}
+              )}
+            </div>
+          )}
+        </section>
       </div>
     </main>
   );

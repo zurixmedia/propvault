@@ -22,6 +22,12 @@ export function isValidUuid(id: string): boolean {
 export const PROPERTY_LISTING_COLUMNS =
   "id, agent_id, title, description, listing_type, property_type, price, rent_price, bedrooms, bathrooms, size_sqm, address, city, state, country, status, created_at, updated_at";
 
+export type PropertyDiscoveryFilters = {
+  city?: string;
+  listingType?: "SALE" | "RENT";
+  limit?: number;
+};
+
 /**
  * Retrieves published properties from the database.
  *
@@ -32,14 +38,33 @@ export const PROPERTY_LISTING_COLUMNS =
  * @returns Promise resolving to an array of published Property objects (empty array if no published properties exist).
  * @throws Error if the database query fails.
  */
-export async function getPublishedProperties(): Promise<Property[]> {
+export async function getPublishedProperties(
+  filters: PropertyDiscoveryFilters = {},
+): Promise<Property[]> {
   const supabase = await createClient();
 
-  const { data, error } = await supabase
+  let query = supabase
     .from("properties")
     .select(PROPERTY_LISTING_COLUMNS)
     .eq("status", "PUBLISHED")
     .order("created_at", { ascending: false });
+
+  const city = filters.city?.trim();
+  if (city) {
+    query = query.ilike("city", `%${city}%`);
+  }
+
+  if (filters.listingType === "SALE") {
+    query = query.in("listing_type", ["SALE", "BOTH"]);
+  } else if (filters.listingType === "RENT") {
+    query = query.in("listing_type", ["RENT", "BOTH"]);
+  }
+
+  if (filters.limit !== undefined) {
+    query = query.limit(filters.limit);
+  }
+
+  const { data, error } = await query;
 
   if (error) {
     throw new Error(`Failed to fetch published properties: ${error.message}`);
