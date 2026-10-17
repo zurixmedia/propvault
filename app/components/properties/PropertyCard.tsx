@@ -75,6 +75,7 @@ export default function PropertyCard({ property }: { property: Property }) {
       >
         <div
           className="flex aspect-[16/10] flex-col items-center justify-center gap-3 bg-[#ece9e1] text-[#59676a]"
+          role="img"
           aria-label="Property photography unavailable"
         >
           <svg

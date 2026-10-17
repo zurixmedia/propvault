@@ -119,7 +119,7 @@ export default async function PropertiesPage({
               <p className="mt-1 text-sm text-[#68777a]">
                 {properties.length}{" "}
                 {properties.length === 1 ? "listing" : "listings"}
-                {city ? ` in or near ${city}` : ""}
+                {city ? ` in ${city}` : ""}
                 {listingType === "SALE" ? " for sale" : ""}
                 {listingType === "RENT" ? " for rent" : ""}
               </p>
