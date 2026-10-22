@@ -1,67 +1,34 @@
 import Link from "next/link";
+import Footer from "@/app/components/layout/Footer";
 
 export default function PropertyNotFound() {
   return (
-    <main className="min-h-screen px-6 py-16">
+    <main className="min-h-screen bg-[#f7f5ef] px-5 py-12 text-[#0b1f26] sm:px-8 sm:py-16">
       <div className="mx-auto max-w-4xl">
         <Link
           href="/properties"
-          className="inline-flex items-center gap-2 text-sm text-white/60 transition-colors hover:text-white"
+          className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-[#725810] underline decoration-[#c9a227]/50 underline-offset-4 hover:text-[#0b1f26] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#9b7618]"
         >
-          <svg
-            className="h-4 w-4"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M10 19l-7-7m0 0l7-7m-7 7h18"
-            />
-          </svg>
-          Back to Properties
+          <span aria-hidden="true">←</span> Back to properties
         </Link>
 
-        <div className="mt-12 rounded-xl border border-white/10 bg-white/[0.02] p-12 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-white/10 bg-white/5 text-white/50">
-            <svg
-              className="h-6 w-6"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={1.5}
-                d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-              />
-            </svg>
+        <div className="mt-8 rounded-2xl border border-[#e4dfd5] bg-white px-6 py-12 text-center shadow-[0_8px_24px_rgba(11,31,38,0.04)] sm:px-12 sm:py-16">
+          <div aria-hidden="true" className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#f3eee1] text-xl text-[#806316]">
+            ?
           </div>
-
-          <h1 className="mt-4 font-display text-3xl font-semibold text-[var(--pv-cream)]">
-            Property Not Found
-          </h1>
-
-          <p className="mx-auto mt-2 max-w-md text-sm text-white/70">
-            The property you are looking for does not exist, has been archived, or is
-            not publicly disclosed.
+          <h1 className="mt-4 font-display text-3xl font-semibold text-[#172f35]">Property not found</h1>
+          <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-[#58676a]">
+            This property may not exist, may have been archived, or may not be publicly available.
           </p>
-
-          <div className="mt-8">
-            <Link
-              href="/properties"
-              className="inline-block rounded-md bg-[var(--pv-gold)] px-5 py-2.5 text-sm font-medium text-[var(--pv-navy)] transition-opacity hover:opacity-90"
-            >
-              Browse Available Properties
-            </Link>
-          </div>
+          <Link
+            href="/properties"
+            className="mt-7 inline-flex min-h-11 items-center rounded-lg bg-[#0b1f26] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#183b44] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]"
+          >
+            Browse properties
+          </Link>
         </div>
       </div>
+      <Footer />
     </main>
   );
 }
