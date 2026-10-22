@@ -1,149 +1,73 @@
+import Image from "next/image";
 import Link from "next/link";
+import Hero from "@/app/components/home/Hero";
 import PropertyCard from "@/app/components/properties/PropertyCard";
 import { getPublishedProperties } from "@/lib/data/properties";
+import agentPhoto from "@/assets/images/agent/agent_cover.jpg";
+
+const discoveryLinks = [
+  { label: "All properties", href: "/properties" },
+  { label: "For sale", href: "/properties?type=SALE" },
+  { label: "For rent", href: "/properties?type=RENT" },
+];
 
 export default async function Home() {
-  const properties = await getPublishedProperties({ limit: 3 });
+  const properties = await getPublishedProperties({ limit: 6 });
 
   return (
     <main className="min-h-screen bg-[#f7f5ef] text-[#0b1f26]">
-      <section className="border-b border-[#e8e3d9]">
-        <div className="mx-auto grid max-w-7xl gap-10 px-5 py-14 sm:px-8 sm:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-16 lg:px-10 lg:py-24">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#806316]">
-              Find your next place with clarity
-            </p>
-            <h1 className="mt-5 max-w-2xl font-display text-4xl font-semibold leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl">
-              A better-informed move starts here.
-            </h1>
-            <p className="mt-5 max-w-xl text-base leading-7 text-[#58676a] sm:text-lg">
-              Explore real property listings with the details you need to take
-              your next step with confidence.
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-[#e6e1d7] bg-white p-5 shadow-[0_18px_50px_rgba(11,31,38,0.08)] sm:p-7">
-            <h2 className="font-display text-xl font-semibold">
-              Start your search
-            </h2>
-            <form action="/properties" method="get" role="search" className="mt-5">
-              <label
-                htmlFor="home-city"
-                className="mb-2 block text-sm font-medium text-[#263c42]"
-              >
-                City
-              </label>
-              <div className="flex flex-col gap-3 sm:flex-row">
-                <input
-                  id="home-city"
-                  name="q"
-                  type="search"
-                  placeholder="Where would you like to live?"
-                  className="min-h-12 min-w-0 flex-1 rounded-lg border border-[#d8d4cc] bg-white px-4 text-sm text-[#0b1f26] placeholder:text-[#788487] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]"
-                />
-                <button
-                  type="submit"
-                  className="min-h-12 rounded-lg bg-[#0b1f26] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#183b44] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]"
-                >
-                  Search properties
-                </button>
-              </div>
-            </form>
-            <div className="mt-5 flex flex-wrap gap-3">
-              <Link
-                href="/properties?type=SALE"
-                className="inline-flex min-h-11 items-center rounded-lg border border-[#d8d4cc] px-4 text-sm font-semibold text-[#263c42] transition-colors hover:border-[#9b7618] hover:bg-[#faf7ef] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]"
-              >
-                Explore homes for sale
-              </Link>
-              <Link
-                href="/properties?type=RENT"
-                className="inline-flex min-h-11 items-center rounded-lg border border-[#d8d4cc] px-4 text-sm font-semibold text-[#263c42] transition-colors hover:border-[#9b7618] hover:bg-[#faf7ef] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]"
-              >
-                Explore rentals
-              </Link>
-            </div>
-            <p className="mt-4 text-xs leading-5 text-[#68777a]">
-              Search by city, then narrow by sale or rent on the listings page.
-            </p>
-          </div>
-        </div>
+      <Hero />
+      <section aria-label="Quick property filters" className="mt-8 border-y border-[#ebe7df] bg-white">
+        <nav className="mx-auto flex max-w-7xl flex-wrap gap-2 px-5 py-4 sm:px-8 lg:px-10" aria-label="Property listing type">
+          {discoveryLinks.map((item, index) => (
+            <Link key={item.href} href={item.href} className={`inline-flex min-h-10 items-center rounded-full border px-5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618] ${
+              index === 0 ? "border-[#ecc557] bg-[#ecc557] text-[#17272c] hover:bg-[#f2d576]" : "border-[#ddd8ce] bg-white text-[#263c42] hover:border-[#b99a4a] hover:bg-[#faf7ef]"
+            }`}>{item.label}</Link>
+          ))}
+        </nav>
       </section>
 
-      <section
-        aria-labelledby="recent-properties-heading"
-        className="mx-auto max-w-7xl px-5 py-14 sm:px-8 sm:py-16 lg:px-10"
-      >
+      <section aria-labelledby="recent-properties-heading" className="mx-auto max-w-7xl px-5 py-12 sm:px-8 sm:py-16 lg:px-10 lg:py-20">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#806316]">
-              Recently listed
-            </p>
-            <h2
-              id="recent-properties-heading"
-              className="mt-2 font-display text-3xl font-semibold sm:text-4xl"
-            >
-              Places to explore
-            </h2>
-          </div>
-          <Link
-            href="/properties"
-            className="inline-flex min-h-10 items-center font-semibold text-[#725810] underline decoration-[#c9a227]/50 underline-offset-4 hover:text-[#0b1f26] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#9b7618]"
-          >
-            View all properties
-          </Link>
+          <div><p className="text-xs font-semibold uppercase tracking-[0.17em] text-[#806316]">Start exploring</p><h2 id="recent-properties-heading" className="mt-2 font-display text-3xl font-semibold sm:text-4xl">Published properties</h2></div>
+          <Link href="/properties" className="inline-flex min-h-10 items-center font-semibold text-[#725810] underline decoration-[#c9a227]/50 underline-offset-4 hover:text-[#0b1f26] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#9b7618]">View all properties</Link>
         </div>
 
         {properties.length > 0 ? (
-          <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {properties.map((property) => (
-              <PropertyCard key={property.id} property={property} />
-            ))}
-          </div>
+          <div className="mt-7 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">{properties.map((property) => <PropertyCard key={property.id} property={property} />)}</div>
         ) : (
-          <div className="mt-8 rounded-2xl border border-dashed border-[#d6d0c4] bg-white/70 px-6 py-12 text-center sm:px-10">
-            <p className="font-display text-2xl font-semibold">
-              New listings are on their way
-            </p>
-            <p className="mx-auto mt-3 max-w-lg text-sm leading-6 text-[#58676a]">
-              There are no published properties to feature right now. Check the
-              listings page again soon.
-            </p>
-            <Link
-              href="/properties"
-              className="mt-6 inline-flex min-h-11 items-center rounded-lg bg-[#0b1f26] px-5 text-sm font-semibold text-white hover:bg-[#183b44] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]"
-            >
-              Browse all properties
-            </Link>
+          <div className="mt-7 rounded-2xl border border-dashed border-[#d6d0c4] bg-white/75 px-6 py-12 text-center sm:px-10">
+            <h3 className="font-display text-2xl font-semibold">No published properties yet</h3>
+            <p className="mx-auto mt-3 max-w-lg text-sm leading-6 text-[#58676a]">There are no published listings available right now. Check back soon or browse the discovery page.</p>
+            <Link href="/properties" className="mt-6 inline-flex min-h-11 items-center rounded-full bg-[#0b1f26] px-5 text-sm font-semibold text-white hover:bg-[#183b44] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Browse properties</Link>
           </div>
         )}
       </section>
 
-      <section className="border-t border-[#e8e3d9] bg-[#efede6]">
-        <div className="mx-auto grid max-w-7xl gap-6 px-5 py-12 sm:px-8 md:grid-cols-3 md:gap-10 lg:px-10">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#806316]">
-              Built around better information
-            </p>
-            <h2 className="mt-2 font-display text-2xl font-semibold">
-              Know more as you browse.
-            </h2>
+      <section aria-labelledby="agent-intro-heading" className="border-y border-[#e7e2d8] bg-white">
+        <div className="mx-auto grid max-w-7xl items-center gap-8 px-5 py-10 sm:px-8 sm:py-14 md:grid-cols-[minmax(0,1fr)_minmax(15rem,0.8fr)] lg:px-10 lg:py-16">
+          <div className="max-w-2xl">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#806316]">For property professionals</p>
+            <h2 id="agent-intro-heading" className="mt-2 font-display text-3xl font-semibold sm:text-4xl">Are you a real estate agent?</h2>
+            <p className="mt-3 max-w-xl text-sm leading-6 text-[#58676a] sm:text-base sm:leading-7">Propvault brings published property listings and their available details together. Create an account to explore the platform.</p>
+            <Link href="/auth/signup" className="mt-6 inline-flex min-h-11 items-center rounded-lg bg-[#ecc557] px-5 text-sm font-semibold text-[#17272c] transition-colors hover:bg-[#f2d576] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Create an account</Link>
           </div>
-          <p className="text-sm leading-6 text-[#58676a]">
-            Property details and disclosure information belong together. Propvault
-            is designed to make the available listing information easier to
-            understand before you make a decision.
-          </p>
-          <div className="flex items-center md:justify-end">
-            <Link
-              href="/how-it-works"
-              className="inline-flex min-h-11 items-center rounded-lg border border-[#c9c4b9] px-4 text-sm font-semibold text-[#263c42] hover:border-[#9b7618] hover:bg-white/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]"
-            >
-              How Propvault works
-            </Link>
+          <div className="relative min-h-56 overflow-hidden rounded-2xl bg-[#ece9e1] sm:min-h-64">
+            <Image src={agentPhoto} alt="A property professional showing a home to prospective buyers" sizes="(max-width: 768px) 100vw, 40vw" className="absolute inset-0 h-full w-full object-cover object-center" />
           </div>
         </div>
       </section>
+
+      <footer className="bg-[#f0eee8]">
+        <div className="mx-auto flex max-w-7xl flex-col gap-5 px-5 py-7 sm:flex-row sm:items-center sm:justify-between sm:px-8 lg:px-10">
+          <Link href="/" className="font-display text-xl font-semibold tracking-tight text-[#0b1f26] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#9b7618]">Propvault</Link>
+          <nav aria-label="Footer navigation" className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-[#46585c]">
+            <Link href="/properties" className="hover:text-[#806316] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Properties</Link>
+            <Link href="/how-it-works" className="hover:text-[#806316] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">How it works</Link>
+            <Link href="/account" className="hover:text-[#806316] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">My account</Link>
+          </nav>
+        </div>
+      </footer>
     </main>
   );
 }
