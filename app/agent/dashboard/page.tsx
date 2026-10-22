@@ -124,7 +124,7 @@ export default async function AgentDashboardPage({ searchParams }: { searchParam
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
             <Link href="/account" className="inline-flex min-h-11 items-center rounded-lg border border-white/25 px-4 text-sm font-semibold text-white transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ecc557]">Account</Link>
-            <Link href="/agent/listings/new" className="inline-flex min-h-11 items-center rounded-lg bg-[#ecc557] px-4 text-sm font-semibold text-[#17272c] transition-colors hover:bg-[#f2d576] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">Create a draft</Link>
+            <Link href="/agent/listings/new" className="inline-flex min-h-11 items-center rounded-lg bg-[#ecc557] px-4 text-sm font-semibold text-[#17272c] transition-colors hover:bg-[#f2d576] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">Add property</Link>
             <Link href="/properties" className="inline-flex min-h-11 items-center rounded-lg border border-white/25 px-4 text-sm font-semibold text-white transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ecc557]">Browse properties</Link>
           </div>
           </div>
@@ -215,7 +215,7 @@ export default async function AgentDashboardPage({ searchParams }: { searchParam
             <div className="mt-5 rounded-2xl border border-dashed border-[#d6d0c4] bg-white/75 px-6 py-10 text-center sm:px-10 sm:py-12">
               <h3 className="font-display text-2xl font-semibold text-[#203c32]">No listings linked to this profile</h3>
               <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-[#58676a]">Start with a draft. It stays private while you add confirmed details, and you can return to edit it whenever you need.</p>
-              <Link href="/agent/listings/new" className="mt-6 inline-flex min-h-11 items-center rounded-lg bg-[#0b1f26] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#183b44] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Create your first draft</Link>
+              <Link href="/agent/listings/new" className="mt-6 inline-flex min-h-11 items-center rounded-lg bg-[#0b1f26] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#183b44] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Add your first property</Link>
             </div>
           )}
         </section>

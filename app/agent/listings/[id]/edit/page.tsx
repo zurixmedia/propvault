@@ -28,6 +28,13 @@ export default async function EditAgentListingPage({ params }: { params: Promise
   if (propertyError) throw new Error(`Could not load your listing: ${propertyError.message}`);
   if (!property) notFound();
 
+  const { data: rentalDetails, error: rentalError } = await supabase
+    .from("rental_details")
+    .select("deposit_amount, lease_duration_months, pets_allowed, utilities_included, parking_available, availability_date")
+    .eq("property_id", property.id)
+    .maybeSingle();
+  if (rentalError) throw new Error(`Could not load rental details: ${rentalError.message}`);
+
   let disclosureStatus: string | null = null;
   if (property.status === "PUBLISHED") {
     const { data: disclosure, error: disclosureError } = await supabase
@@ -54,6 +61,12 @@ export default async function EditAgentListingPage({ params }: { params: Promise
     city: property.city ?? "",
     state: property.state ?? "",
     country: property.country ?? "",
+    deposit_amount: rentalDetails?.deposit_amount ?? "",
+    lease_duration_months: rentalDetails?.lease_duration_months ?? "",
+    pets_allowed: rentalDetails?.pets_allowed ?? "",
+    utilities_included: rentalDetails?.utilities_included ?? "",
+    parking_available: rentalDetails?.parking_available ?? "",
+    availability_date: rentalDetails?.availability_date ?? "",
   };
 
   return (

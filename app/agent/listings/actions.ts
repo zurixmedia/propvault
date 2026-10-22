@@ -24,6 +24,15 @@ type EditableListingFields = {
   country: string | null;
 };
 
+type RentalDetailsFields = {
+  deposit_amount: number | null;
+  lease_duration_months: number | null;
+  pets_allowed: boolean | null;
+  utilities_included: boolean | null;
+  parking_available: boolean | null;
+  availability_date: string | null;
+};
+
 function textValue(formData: FormData, key: string): string {
   const value = formData.get(key);
   return typeof value === "string" ? value.trim() : "";
@@ -46,6 +55,7 @@ function parseNumber(
   const value = Number(raw);
   const decimalDigits = raw.includes(".") ? raw.split(".")[1].length : 0;
   if (
+    !/^\d+(?:\.\d+)?$/.test(raw) ||
     !Number.isFinite(value) ||
     value < 0 ||
     value > options.max ||
@@ -76,12 +86,25 @@ function parseListingFields(formData: FormData): { fields: EditableListingFields
   const bathrooms = parseNumber(formData, "bathrooms", "Bathrooms", { decimals: 1, max: 999.9 }, fieldErrors);
   const size = parseNumber(formData, "size_sqm", "Floor area", { decimals: 2, max: 99_999_999.99 }, fieldErrors);
 
+  const description = nullableText(formData, "description");
+  const address = nullableText(formData, "address");
+  const city = nullableText(formData, "city");
+  const state = nullableText(formData, "state");
+  const country = nullableText(formData, "country");
+  if (title.length > 160) fieldErrors.title = "Keep the property title under 160 characters.";
+  if (propertyType.length > 100) fieldErrors.property_type = "Keep the property type under 100 characters.";
+  if (description && description.length > 5000) fieldErrors.description = "Keep the description under 5,000 characters.";
+  if (address && address.length > 250) fieldErrors.address = "Keep the street address under 250 characters.";
+  if (city && city.length > 120) fieldErrors.city = "Keep the city under 120 characters.";
+  if (state && state.length > 120) fieldErrors.state = "Keep the state or region under 120 characters.";
+  if (country && country.length > 120) fieldErrors.country = "Keep the country under 120 characters.";
+
   if (Object.keys(fieldErrors).length) return { fields: null, fieldErrors };
 
   return {
     fields: {
       title,
-      description: nullableText(formData, "description"),
+      description,
       listing_type: rawListingType as ListingType,
       property_type: propertyType,
       price,
@@ -89,13 +112,75 @@ function parseListingFields(formData: FormData): { fields: EditableListingFields
       bedrooms,
       bathrooms,
       size_sqm: size,
-      address: nullableText(formData, "address"),
-      city: nullableText(formData, "city"),
-      state: nullableText(formData, "state"),
-      country: nullableText(formData, "country"),
+      address,
+      city,
+      state,
+      country,
     },
     fieldErrors,
   };
+}
+
+function parseRentalDetails(formData: FormData): { fields: RentalDetailsFields | null; fieldErrors: Record<string, string> } {
+  const fieldErrors: Record<string, string> = {};
+  const deposit = parseNumber(formData, "deposit_amount", "Security deposit", { decimals: 2, max: 999_999_999_999.99 }, fieldErrors);
+  const leaseMonths = parseNumber(formData, "lease_duration_months", "Lease duration", { integer: true, decimals: 0, max: 2_147_483_647 }, fieldErrors);
+  if (leaseMonths !== null && leaseMonths < 1) fieldErrors.lease_duration_months = "Lease duration must be at least one month.";
+
+  const parseOptionalBoolean = (key: string, label: string): boolean | null => {
+    const raw = textValue(formData, key);
+    if (!raw) return null;
+    if (raw === "true") return true;
+    if (raw === "false") return false;
+    fieldErrors[key] = `Choose whether ${label.toLowerCase()} is yes or no.`;
+    return null;
+  };
+
+  const rawDate = textValue(formData, "availability_date");
+  let availabilityDate: string | null = rawDate || null;
+  if (rawDate) {
+    const parsed = new Date(`${rawDate}T00:00:00.000Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate) || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== rawDate) {
+      fieldErrors.availability_date = "Enter a valid availability date.";
+      availabilityDate = null;
+    }
+  }
+
+  const petsAllowed = parseOptionalBoolean("pets_allowed", "Pets allowed");
+  const utilitiesIncluded = parseOptionalBoolean("utilities_included", "Utilities included");
+  const parkingAvailable = parseOptionalBoolean("parking_available", "Parking available");
+
+  if (Object.keys(fieldErrors).length) return { fields: null, fieldErrors };
+  return {
+    fields: {
+      deposit_amount: deposit,
+      lease_duration_months: leaseMonths,
+      pets_allowed: petsAllowed,
+      utilities_included: utilitiesIncluded,
+      parking_available: parkingAvailable,
+      availability_date: availabilityDate,
+    },
+    fieldErrors,
+  };
+}
+
+function hasRentalDetails(fields: RentalDetailsFields): boolean {
+  return Object.values(fields).some((value) => value !== null);
+}
+
+async function saveRentalDetails(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  propertyId: string,
+  fields: RentalDetailsFields,
+  appliesToListing: boolean,
+) {
+  if (appliesToListing && hasRentalDetails(fields)) {
+    return supabase
+      .from("rental_details")
+      .upsert({ property_id: propertyId, ...fields }, { onConflict: "property_id" });
+  }
+
+  return supabase.from("rental_details").delete().eq("property_id", propertyId);
 }
 
 async function getVerifiedAgentContext() {
@@ -114,16 +199,30 @@ export async function createListingDraftAction(
 ): Promise<ListingFormState> {
   const { fields, fieldErrors } = parseListingFields(formData);
   if (!fields) return { message: "Check the highlighted fields and try again.", fieldErrors };
+  const { fields: rentalFields, fieldErrors: rentalErrors } = parseRentalDetails(formData);
+  if (!rentalFields) return { message: "Check the highlighted rental details and try again.", fieldErrors: rentalErrors };
 
   const { supabase, agentId } = await getVerifiedAgentContext();
-  const { error } = await supabase.from("properties").insert({
+  const { data: property, error } = await supabase.from("properties").insert({
     ...fields,
     agent_id: agentId,
     status: "DRAFT",
-  });
+  }).select("id").single();
 
-  if (error) {
+  if (error || !property) {
     return { message: "We couldn’t save this draft. Please review the details and try again." };
+  }
+
+  if (fields.listing_type !== "SALE" && hasRentalDetails(rentalFields)) {
+    const { error: rentalError } = await supabase.from("rental_details").insert({ property_id: property.id, ...rentalFields });
+    if (rentalError) {
+      const { error: cleanupError } = await supabase.from("properties").delete().eq("id", property.id).eq("agent_id", agentId).eq("status", "DRAFT");
+      if (cleanupError) {
+        revalidatePath("/agent/dashboard");
+        return { message: "The property draft was created, but its rental details could not be saved. Check your dashboard before creating it again." };
+      }
+      return { message: "We couldn’t save the rental details, so the draft was removed. Please review the form and try again." };
+    }
   }
 
   revalidatePath("/agent/dashboard");
@@ -141,6 +240,8 @@ export async function updateListingAction(
 
   const { fields, fieldErrors } = parseListingFields(formData);
   if (!fields) return { message: "Check the highlighted fields and try again.", fieldErrors };
+  const { fields: rentalFields, fieldErrors: rentalErrors } = parseRentalDetails(formData);
+  if (!rentalFields) return { message: "Check the highlighted rental details and try again.", fieldErrors: rentalErrors };
 
   const { supabase, agentId } = await getVerifiedAgentContext();
   const { data: ownedProperty, error: ownershipError } = await supabase
@@ -179,6 +280,19 @@ export async function updateListingAction(
 
   if (updateError || !updatedProperty) {
     return { message: "We couldn’t save these changes. Your listing status was not changed." };
+  }
+
+  const { error: rentalError } = await saveRentalDetails(
+    supabase,
+    propertyId,
+    rentalFields,
+    fields.listing_type !== "SALE",
+  );
+  if (rentalError) {
+    revalidatePath("/agent/dashboard");
+    revalidatePath(`/agent/listings/${propertyId}/edit`);
+    if (ownedProperty.status === "PUBLISHED") revalidatePath(`/properties/${propertyId}`);
+    return { message: "The property details were saved, but its rental terms could not be saved. Please submit again to retry the rental terms." };
   }
 
   revalidatePath("/agent/dashboard");
