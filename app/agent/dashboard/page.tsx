@@ -1,0 +1,220 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import Footer from "@/app/components/layout/Footer";
+import { getAgentDashboardAccess, getAgentDashboardListings } from "@/lib/data/agent-dashboard";
+import { createClient } from "@/lib/supabase/server";
+import type { AgentDashboardDisclosure, AgentDashboardProperty } from "@/lib/data/agent-dashboard";
+import type { ListingType, PropertyStatus } from "@/lib/types/property";
+
+const navClass = "inline-flex min-h-10 items-center rounded-full border border-[#ddd8ce] bg-white px-4 text-sm font-medium text-[#263c42] transition-colors hover:border-[#b99a4a] hover:bg-[#faf7ef] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]";
+
+function formatListingType(type: ListingType): string {
+  switch (type) {
+    case "SALE": return "For sale";
+    case "RENT": return "For rent";
+    case "BOTH": return "Sale or rent";
+  }
+}
+
+function formatStatus(status: PropertyStatus): string {
+  switch (status) {
+    case "DRAFT": return "Draft";
+    case "PUBLISHED": return "Published";
+    case "ARCHIVED": return "Archived";
+  }
+}
+
+function formatDisclosureStatus(status: AgentDashboardDisclosure["status"]): string {
+  switch (status) {
+    case "DRAFT": return "Disclosure · Draft";
+    case "SUBMITTED": return "Disclosure · Submitted";
+    case "VERIFIED": return "Disclosure · Verified";
+    case "REJECTED": return "Disclosure · Rejected";
+  }
+}
+
+function formatPrice(property: AgentDashboardProperty): string {
+  const amount = (value: number) => new Intl.NumberFormat("en-NG", { maximumFractionDigits: 0 }).format(value);
+  if (property.listing_type === "RENT") {
+    return property.rent_price === null ? "Price not set" : `${amount(property.rent_price)} / month`;
+  }
+  if (property.listing_type === "SALE") {
+    return property.price === null ? "Price not set" : amount(property.price);
+  }
+  const values = [
+    property.price === null ? null : `${amount(property.price)} sale`,
+    property.rent_price === null ? null : `${amount(property.rent_price)} / month rent`,
+  ].filter((value): value is string => value !== null);
+  return values.length ? values.join(" · ") : "Price not set";
+}
+
+function getLocation(property: AgentDashboardProperty): string {
+  const values = [property.city, property.state, property.country].filter(Boolean);
+  return values.length ? values.join(", ") : "Location not provided";
+}
+
+function StatusPill({ children, tone = "neutral" }: { children: React.ReactNode; tone?: "neutral" | "green" | "amber" | "red" }) {
+  const toneClass = {
+    neutral: "bg-[#eeece6] text-[#4f5e61]",
+    green: "bg-[#e8eee8] text-[#476451]",
+    amber: "bg-[#fff2c7] text-[#725810]",
+    red: "bg-[#f7e9e5] text-[#914b3e]",
+  }[tone];
+  return <span className={`inline-flex w-fit items-center rounded-full px-3 py-1 text-xs font-semibold ${toneClass}`}>{children}</span>;
+}
+
+function listingTone(status: PropertyStatus): "neutral" | "green" | "amber" {
+  if (status === "PUBLISHED") return "green";
+  if (status === "DRAFT") return "amber";
+  return "neutral";
+}
+
+function disclosureTone(status: AgentDashboardDisclosure["status"]): "neutral" | "green" | "amber" | "red" {
+  if (status === "VERIFIED") return "green";
+  if (status === "SUBMITTED") return "amber";
+  if (status === "REJECTED") return "red";
+  return "neutral";
+}
+
+export default async function AgentDashboardPage() {
+  const supabase = await createClient();
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+
+  if (authError) throw new Error(`Unable to verify the current session: ${authError.message}`);
+  if (!user) redirect("/auth/login");
+
+  const access = await getAgentDashboardAccess(supabase, user.id);
+  if (!access || access.latestVerificationStatus !== "VERIFIED") {
+    const hasAgentProfile = access !== null;
+    return (
+      <main className="min-h-[65vh] bg-[#f7f5ef] px-5 py-12 text-[#0b1f26] sm:px-8 sm:py-16">
+        <div className="mx-auto max-w-3xl rounded-2xl border border-[#e4dfd5] bg-white px-6 py-12 text-center shadow-[0_8px_24px_rgba(11,31,38,0.04)] sm:px-12">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#806316]">Agent workspace</p>
+          <h1 className="mt-2 font-display text-3xl font-semibold text-[#172f35]">Dashboard access unavailable</h1>
+          <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-[#58676a]">
+            {hasAgentProfile
+              ? "This account does not have an approved agent verification, so the agent dashboard is not available."
+              : "There is no agent profile linked to this account. The dashboard is available only to agents with approved verification."}
+          </p>
+          <Link href="/account" className="mt-7 inline-flex min-h-11 items-center rounded-lg bg-[#0b1f26] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#183b44] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Return to your account</Link>
+        </div>
+      </main>
+    );
+  }
+
+  const { properties, disclosures } = await getAgentDashboardListings(supabase, access.agent.id);
+  const disclosuresByProperty = new Map(disclosures.map((disclosure) => [disclosure.property_id, disclosure]));
+  const publishedCount = properties.filter((property) => property.status === "PUBLISHED").length;
+  const draftCount = properties.filter((property) => property.status === "DRAFT").length;
+  const submittedCount = disclosures.filter((disclosure) => disclosure.status === "SUBMITTED").length;
+  const agentName = access.agent.display_name?.trim();
+
+  return (
+    <main className="min-h-screen bg-[#f7f5ef] text-[#0b1f26]">
+      <div className="mx-auto max-w-7xl px-5 pb-16 pt-8 sm:px-8 sm:pb-20 sm:pt-12 lg:px-10">
+        <div className="flex flex-col gap-5 border-b border-[#e7e2d8] pb-7 sm:flex-row sm:items-end sm:justify-between sm:pb-9">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.17em] text-[#806316]">Propvault · agent workspace</p>
+            <h1 className="mt-2 font-display text-4xl font-semibold leading-tight tracking-tight text-[#172f35] sm:text-5xl">{agentName ? `Welcome, ${agentName}` : "Agent dashboard"}</h1>
+            <p className="mt-3 max-w-2xl text-sm leading-6 text-[#58676a] sm:text-base sm:leading-7">Review the listings linked to your verified agent profile and their saved disclosure status.</p>
+          </div>
+          <Link href="/account" className={navClass}>Account</Link>
+        </div>
+
+        <nav aria-label="Dashboard navigation" className="mt-5 flex flex-wrap gap-2">
+          <a href="#summary" className={navClass}>Summary</a>
+          <a href="#listings" className={navClass}>My listings</a>
+          <Link href="/properties" className={navClass}>Browse properties</Link>
+        </nav>
+
+        <section id="summary" aria-labelledby="summary-heading" className="mt-8 scroll-mt-24">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#806316]">Listing overview</p>
+              <h2 id="summary-heading" className="mt-2 font-display text-2xl font-semibold text-[#172f35] sm:text-3xl">Your portfolio</h2>
+            </div>
+            <p className="text-xs text-[#69777a]">Counts reflect records returned by your account’s RLS permissions.</p>
+          </div>
+
+          <dl className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {[
+              ["Total listings", properties.length],
+              ["Published", publishedCount],
+              ["Drafts", draftCount],
+              ["Disclosures submitted", submittedCount],
+            ].map(([label, value]) => (
+              <div key={label} className="rounded-2xl border border-[#e4dfd5] bg-white p-4 shadow-[0_8px_24px_rgba(11,31,38,0.04)] sm:p-5">
+                <dt className="text-xs font-semibold uppercase tracking-[0.1em] text-[#748084]">{label}</dt>
+                <dd className="mt-2 font-display text-3xl font-semibold text-[#172f35]">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+
+        <section id="listings" aria-labelledby="listings-heading" className="mt-9 scroll-mt-24 sm:mt-12">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#806316]">Owner-scoped records</p>
+              <h2 id="listings-heading" className="mt-2 font-display text-2xl font-semibold text-[#172f35] sm:text-3xl">My listings</h2>
+            </div>
+            <p className="text-sm text-[#69777a]">{properties.length} {properties.length === 1 ? "listing" : "listings"}</p>
+          </div>
+
+          {properties.length > 0 ? (
+            <ul className="mt-5 space-y-4">
+              {properties.map((property) => {
+                const disclosure = disclosuresByProperty.get(property.id);
+                return (
+                  <li key={property.id} className="rounded-2xl border border-[#e4dfd5] bg-white p-4 shadow-[0_8px_24px_rgba(11,31,38,0.04)] sm:p-6">
+                    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(12rem,0.45fr)_auto] lg:items-center">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <StatusPill tone={listingTone(property.status)}>{formatStatus(property.status)}</StatusPill>
+                          <span className="text-xs font-semibold uppercase tracking-[0.1em] text-[#748084]">{property.property_type}</span>
+                        </div>
+                        <h3 className="mt-3 break-words font-display text-xl font-semibold leading-snug text-[#203c32] sm:text-2xl">{property.title}</h3>
+                        <p className="mt-1 text-sm text-[#58676a]">{getLocation(property)}</p>
+                      </div>
+
+                      <div className="space-y-2">
+                        <p className="text-sm font-semibold text-[#263c42]">{formatPrice(property)}</p>
+                        <p className="text-xs text-[#748084]">
+                          {formatListingType(property.listing_type)}
+                          {(property.price !== null || property.rent_price !== null) && " · Currency not specified"}
+                        </p>
+                        {disclosure ? (
+                          <StatusPill tone={disclosureTone(disclosure.status)}>{formatDisclosureStatus(disclosure.status)}</StatusPill>
+                        ) : (
+                          <StatusPill>No disclosure record</StatusPill>
+                        )}
+                      </div>
+
+                      {property.status === "PUBLISHED" ? (
+                        <Link href={`/properties/${property.id}`} className="inline-flex min-h-11 items-center justify-center rounded-lg border border-[#d8d4ca] bg-white px-4 text-sm font-semibold text-[#365c49] transition-colors hover:bg-[#f4f6f1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">View public listing</Link>
+                      ) : (
+                        <span className="text-xs leading-5 text-[#748084]">No listing action is available here.</span>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <div className="mt-5 rounded-2xl border border-dashed border-[#d6d0c4] bg-white/75 px-6 py-10 text-center sm:px-10 sm:py-12">
+              <h3 className="font-display text-2xl font-semibold text-[#203c32]">No listings linked to this profile</h3>
+              <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-[#58676a]">There are no property records available for your verified agent profile. Property creation and editing are not part of this dashboard foundation.</p>
+              <Link href="/properties" className="mt-6 inline-flex min-h-11 items-center rounded-lg bg-[#0b1f26] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#183b44] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Browse public properties</Link>
+            </div>
+          )}
+        </section>
+
+        {properties.length > 0 && <p className="mt-6 rounded-xl border border-[#eadfbf] bg-[#fff8e6] p-4 text-xs leading-5 text-[#665528]">This dashboard is read-only. Creating, editing, submitting, publishing, or unpublishing listings is not available here.</p>}
+
+        <form action="/auth/logout" method="post" className="mt-8">
+          <button type="submit" className="inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-semibold text-[#58676a] transition-colors hover:bg-[#efede7] hover:text-[#0b1f26] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Sign out</button>
+        </form>
+      </div>
+      <Footer />
+    </main>
+  );
+}
