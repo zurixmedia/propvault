@@ -1,0 +1,73 @@
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import Footer from "@/app/components/layout/Footer";
+import ListingEditorForm, { type ListingEditorValues } from "@/app/components/agent/ListingEditorForm";
+import { updateListingAction } from "@/app/agent/listings/actions";
+import { getAgentDashboardAccess } from "@/lib/data/agent-dashboard";
+import { isValidUuid } from "@/lib/data/properties";
+import { createClient } from "@/lib/supabase/server";
+
+export default async function EditAgentListingPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!isValidUuid(id)) notFound();
+
+  const supabase = await createClient();
+  const { data: { user }, error } = await supabase.auth.getUser();
+  if (error || !user) redirect("/auth/login");
+
+  const access = await getAgentDashboardAccess(supabase, user.id);
+  if (!access || access.latestVerificationStatus !== "VERIFIED") redirect("/agent/dashboard");
+
+  const { data: property, error: propertyError } = await supabase
+    .from("properties")
+    .select("id, agent_id, title, description, listing_type, property_type, price, rent_price, bedrooms, bathrooms, size_sqm, address, city, state, country, status")
+    .eq("id", id)
+    .eq("agent_id", access.agent.id)
+    .maybeSingle();
+
+  if (propertyError) throw new Error(`Could not load your listing: ${propertyError.message}`);
+  if (!property) notFound();
+
+  let disclosureStatus: string | null = null;
+  if (property.status === "PUBLISHED") {
+    const { data: disclosure, error: disclosureError } = await supabase
+      .from("property_disclosures")
+      .select("status")
+      .eq("property_id", property.id)
+      .maybeSingle();
+    if (disclosureError) throw new Error(`Could not confirm listing edit permissions: ${disclosureError.message}`);
+    disclosureStatus = disclosure?.status ?? null;
+    if (disclosureStatus !== "VERIFIED") redirect("/agent/dashboard?notice=published-read-only");
+  }
+
+  const values: ListingEditorValues = {
+    title: property.title,
+    description: property.description ?? "",
+    listing_type: property.listing_type,
+    property_type: property.property_type,
+    price: property.price,
+    rent_price: property.rent_price,
+    bedrooms: property.bedrooms,
+    bathrooms: property.bathrooms,
+    size_sqm: property.size_sqm,
+    address: property.address ?? "",
+    city: property.city ?? "",
+    state: property.state ?? "",
+    country: property.country ?? "",
+  };
+
+  return (
+    <main className="min-h-screen bg-[#f7f5ef] text-[#0b1f26]">
+      <div className="mx-auto max-w-4xl px-5 pb-16 pt-8 sm:px-8 sm:pb-20 sm:pt-12">
+        <Link href="/agent/dashboard" className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-[#725810] underline decoration-[#c9a227]/50 underline-offset-4 hover:text-[#0b1f26] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#9b7618]"><span aria-hidden="true">←</span> Dashboard</Link>
+        <header className="mb-8 mt-6 border-b border-[#e7e2d8] pb-7 sm:mb-10 sm:mt-8 sm:pb-9">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#806316]">Agent workspace · edit listing</p>
+          <h1 className="mt-3 break-words font-display text-4xl font-semibold leading-tight tracking-tight text-[#172f35] sm:text-5xl">Refine the property details.</h1>
+          <p className="mt-4 max-w-2xl text-sm leading-6 text-[#58676a] sm:text-base sm:leading-7">Changes are saved to this listing without changing its current status.</p>
+        </header>
+        <ListingEditorForm action={updateListingAction} initialValues={values} propertyId={property.id} mode="edit" />
+      </div>
+      <Footer />
+    </main>
+  );
+}

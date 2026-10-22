@@ -6,8 +6,6 @@ import { createClient } from "@/lib/supabase/server";
 import type { AgentDashboardDisclosure, AgentDashboardProperty } from "@/lib/data/agent-dashboard";
 import type { ListingType, PropertyStatus } from "@/lib/types/property";
 
-const navClass = "inline-flex min-h-10 items-center rounded-full border border-[#ddd8ce] bg-white px-4 text-sm font-medium text-[#263c42] transition-colors hover:border-[#b99a4a] hover:bg-[#faf7ef] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]";
-
 function formatListingType(type: ListingType): string {
   switch (type) {
     case "SALE": return "For sale";
@@ -76,7 +74,8 @@ function disclosureTone(status: AgentDashboardDisclosure["status"]): "neutral" |
   return "neutral";
 }
 
-export default async function AgentDashboardPage() {
+export default async function AgentDashboardPage({ searchParams }: { searchParams: Promise<{ notice?: string | string[] }> }) {
+  const { notice } = await searchParams;
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
 
@@ -125,10 +124,15 @@ export default async function AgentDashboardPage() {
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
             <Link href="/account" className="inline-flex min-h-11 items-center rounded-lg border border-white/25 px-4 text-sm font-semibold text-white transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ecc557]">Account</Link>
-            <Link href="/properties" className="inline-flex min-h-11 items-center rounded-lg bg-[#ecc557] px-4 text-sm font-semibold text-[#17272c] transition-colors hover:bg-[#f2d576] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">Browse properties</Link>
+            <Link href="/agent/listings/new" className="inline-flex min-h-11 items-center rounded-lg bg-[#ecc557] px-4 text-sm font-semibold text-[#17272c] transition-colors hover:bg-[#f2d576] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">Create a draft</Link>
+            <Link href="/properties" className="inline-flex min-h-11 items-center rounded-lg border border-white/25 px-4 text-sm font-semibold text-white transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ecc557]">Browse properties</Link>
           </div>
           </div>
         </div>
+
+        {notice === "created" && <p role="status" className="mt-5 rounded-xl border border-[#c9d8c9] bg-[#edf4ec] px-4 py-3 text-sm font-medium text-[#365c49]">Draft saved. You can continue editing it from your listings.</p>}
+        {notice === "updated" && <p role="status" className="mt-5 rounded-xl border border-[#c9d8c9] bg-[#edf4ec] px-4 py-3 text-sm font-medium text-[#365c49]">Your listing changes have been saved.</p>}
+        {notice === "published-read-only" && <p role="status" className="mt-5 rounded-xl border border-[#eadfbf] bg-[#fff8e6] px-4 py-3 text-sm leading-6 text-[#665528]">This published listing can be edited only after its disclosure is verified.</p>}
 
         <nav aria-label="Dashboard navigation" className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-[#e7e2d8] pb-4">
           <a href="#summary" className="inline-flex min-h-9 items-center border-b-2 border-[#b58d25] px-1 text-sm font-semibold text-[#203c32] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Overview</a>
@@ -169,6 +173,7 @@ export default async function AgentDashboardPage() {
           </div>
 
           {properties.length > 0 ? (
+            <>
             <div className="mt-4 hidden grid-cols-[minmax(0,1.5fr)_minmax(10rem,0.75fr)_minmax(8rem,0.65fr)_minmax(9rem,0.7fr)_auto] gap-5 px-5 pb-2 text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-[#778487] lg:grid">
               <span>Property</span><span>Asking price</span><span>Listing</span><span>Disclosure</span><span>Open</span>
             </div>
@@ -189,35 +194,33 @@ export default async function AgentDashboardPage() {
                         {(property.price !== null || property.rent_price !== null) && <p className="mt-1 text-xs text-[#748084]">Currency not specified</p>}
                       </div>
 
-                      <div className="flex items-center gap-2 lg:hidden">
+                      <div className="flex flex-wrap items-center gap-2 lg:hidden">
                         <StatusPill tone={listingTone(property.status)}>{formatStatus(property.status)}</StatusPill>
                         {disclosure ? <StatusPill tone={disclosureTone(disclosure.status)}>{formatDisclosureStatus(disclosure.status)}</StatusPill> : <StatusPill>No disclosure record</StatusPill>}
                       </div>
                       <div className="hidden lg:block"><StatusPill tone={listingTone(property.status)}>{formatStatus(property.status)}</StatusPill></div>
                       <div className="hidden lg:block">{disclosure ? <StatusPill tone={disclosureTone(disclosure.status)}>{formatDisclosureStatus(disclosure.status)}</StatusPill> : <StatusPill>No disclosure record</StatusPill>}</div>
 
-                      <div>
-                        {property.status === "PUBLISHED" ? (
-                          <Link href={`/properties/${property.id}`} className="inline-flex min-h-10 items-center rounded-lg border border-[#d8d4ca] px-3 text-sm font-semibold text-[#365c49] transition-colors hover:bg-[#f4f6f1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">View listing<span aria-hidden="true" className="ml-2">↗</span></Link>
-                        ) : (
-                          <span className="text-xs leading-5 text-[#748084]">No action available</span>
-                        )}
+                      <div className="flex flex-wrap gap-2">
+                        {property.status === "PUBLISHED" && <Link href={`/properties/${property.id}`} className="inline-flex min-h-10 items-center rounded-lg border border-[#d8d4ca] px-3 text-sm font-semibold text-[#365c49] transition-colors hover:bg-[#f4f6f1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">View<span aria-hidden="true" className="ml-2">↗</span></Link>}
+                        {(property.status !== "PUBLISHED" || disclosure?.status === "VERIFIED") && <Link href={`/agent/listings/${property.id}/edit`} className="inline-flex min-h-10 items-center rounded-lg border border-[#d8d4ca] px-3 text-sm font-semibold text-[#263c42] transition-colors hover:bg-[#faf9f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Edit</Link>}
                       </div>
                     </div>
                   </li>
                 );
               })}
             </ul>
+            </>
           ) : (
             <div className="mt-5 rounded-2xl border border-dashed border-[#d6d0c4] bg-white/75 px-6 py-10 text-center sm:px-10 sm:py-12">
               <h3 className="font-display text-2xl font-semibold text-[#203c32]">No listings linked to this profile</h3>
-              <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-[#58676a]">There are no property records available for your verified agent profile. Property creation and editing are not part of this dashboard foundation.</p>
-              <Link href="/properties" className="mt-6 inline-flex min-h-11 items-center rounded-lg bg-[#0b1f26] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#183b44] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Browse public properties</Link>
+              <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-[#58676a]">Start with a draft. It stays private while you add confirmed details, and you can return to edit it whenever you need.</p>
+              <Link href="/agent/listings/new" className="mt-6 inline-flex min-h-11 items-center rounded-lg bg-[#0b1f26] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#183b44] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Create your first draft</Link>
             </div>
           )}
         </section>
 
-        {properties.length > 0 && <p className="mt-6 rounded-xl border border-[#eadfbf] bg-[#fff8e6] p-4 text-xs leading-5 text-[#665528]">This dashboard is read-only. Creating, editing, submitting, publishing, or unpublishing listings is not available here.</p>}
+        {properties.length > 0 && <p className="mt-6 rounded-xl border border-[#eadfbf] bg-[#fff8e6] p-4 text-xs leading-5 text-[#665528]">You can create and edit draft listings here. Submission for review, publishing, unpublishing, and image uploads are not available yet.</p>}
 
         <form action="/auth/logout" method="post" className="mt-8">
           <button type="submit" className="inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-semibold text-[#58676a] transition-colors hover:bg-[#efede7] hover:text-[#0b1f26] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Sign out</button>
