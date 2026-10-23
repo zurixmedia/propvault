@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { isValidUuid } from "@/lib/data/properties";
 import type { ListingType } from "@/lib/types/property";
 import type { ListingFormState } from "@/lib/types/agent-listing-form";
+import { authPathWithNext } from "@/lib/auth/redirects";
 
 type EditableListingFields = {
   title: string;
@@ -186,7 +187,7 @@ async function saveRentalDetails(
 async function getVerifiedAgentContext() {
   const supabase = await createClient();
   const { data: { user }, error } = await supabase.auth.getUser();
-  if (error || !user) redirect("/auth/login");
+  if (error || !user) redirect(authPathWithNext("/auth/login", "/agent/dashboard"));
 
   const access = await getAgentDashboardAccess(supabase, user.id);
   if (!access || access.latestVerificationStatus !== "VERIFIED") redirect("/agent/dashboard");

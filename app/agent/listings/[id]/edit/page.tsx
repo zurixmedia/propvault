@@ -7,6 +7,7 @@ import { updateListingAction } from "@/app/agent/listings/actions";
 import { getAgentDashboardAccess } from "@/lib/data/agent-dashboard";
 import { isValidUuid } from "@/lib/data/properties";
 import { createClient } from "@/lib/supabase/server";
+import { authPathWithNext } from "@/lib/auth/redirects";
 
 export default async function EditAgentListingPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -14,7 +15,7 @@ export default async function EditAgentListingPage({ params }: { params: Promise
 
   const supabase = await createClient();
   const { data: { user }, error } = await supabase.auth.getUser();
-  if (error || !user) redirect("/auth/login");
+  if (error || !user) redirect(authPathWithNext("/auth/login", `/agent/listings/${id}/edit`));
 
   const access = await getAgentDashboardAccess(supabase, user.id);
   if (!access || access.latestVerificationStatus !== "VERIFIED") redirect("/agent/dashboard");

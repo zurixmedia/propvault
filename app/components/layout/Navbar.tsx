@@ -1,9 +1,23 @@
 import Link from "next/link";
+import { authPathWithNext } from "@/lib/auth/redirects";
+import { getAgentDashboardAccess } from "@/lib/data/agent-dashboard";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function Navbar() {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const { data: { user }, error } = await supabase.auth.getUser();
+  const signedInUser = error ? null : user;
+  let listingPath = authPathWithNext("/auth/signup", "/agent/onboarding");
+  if (signedInUser) {
+    listingPath = "/agent/onboarding";
+    try {
+      const access = await getAgentDashboardAccess(supabase, signedInUser.id);
+      if (access?.latestVerificationStatus === "VERIFIED") listingPath = "/agent/listings/new";
+    } catch {
+      // The destination performs its own authorization and displays its own
+      // data error. Keep the public navigation available during a lookup issue.
+    }
+  }
 
   return (
     <header className="border-b border-[#e6e1d7] bg-[#f7f5ef] text-[#0b1f26]">
@@ -20,12 +34,15 @@ export default async function Navbar() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {user ? (
-            <Link href="/account" className="inline-flex min-h-10 items-center rounded-lg bg-[#0b1f26] px-4 text-sm font-semibold text-white hover:bg-[#183b44] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">My account</Link>
+          {signedInUser ? (
+            <>
+              <Link href="/account" className="inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-semibold text-[#344a50] hover:bg-[#f0ede5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">My account</Link>
+              <Link href={listingPath} className="inline-flex min-h-10 items-center rounded-lg bg-[#0b1f26] px-4 text-sm font-semibold text-white hover:bg-[#183b44] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">List a property</Link>
+            </>
           ) : (
             <>
-              <Link href="/auth/login" className="inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-semibold text-[#344a50] hover:bg-[#f0ede5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Sign in</Link>
-              <Link href="/auth/signup" className="inline-flex min-h-10 items-center rounded-lg bg-[#0b1f26] px-4 text-sm font-semibold text-white hover:bg-[#183b44] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Create account</Link>
+              <Link href={authPathWithNext("/auth/login", "/agent/onboarding")} className="inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-semibold text-[#344a50] hover:bg-[#f0ede5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Sign in</Link>
+              <Link href={listingPath} className="inline-flex min-h-10 items-center rounded-lg bg-[#0b1f26] px-4 text-sm font-semibold text-white hover:bg-[#183b44] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">List a property</Link>
             </>
           )}
         </div>

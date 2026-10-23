@@ -6,8 +6,21 @@ alter table public.property_documents
 
 -- Normalize a pre-existing column safely and fail if unexpected custom constraints
 -- make this repair impossible. Existing/invalid values become PRIVATE.
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'property_documents'
+      and column_name = 'visibility'
+      and data_type <> 'text'
+  ) then
+    raise exception 'property_documents.visibility must be text; reconcile its custom type before applying Stage 6.';
+  end if;
+end;
+$$;
+
 alter table public.property_documents alter column visibility drop default;
-alter table public.property_documents alter column visibility type text using visibility::text;
 alter table public.property_documents drop constraint if exists property_documents_visibility_check;
 alter table public.property_documents drop constraint if exists propvault_property_documents_visibility_check;
 update public.property_documents
@@ -212,17 +225,20 @@ begin
     owning_agent_id := split_part(old.storage_path, '/', 1)::uuid;
   end if;
 
-  if owning_agent_id is not null then
-    insert into public.property_media_cleanup_queue (property_id, agent_id, bucket_id, storage_path, reason)
-    values (
-      case when pg_trigger_depth() > 1 then null else old.property_id end,
-      owning_agent_id,
-      target_bucket,
-      old.storage_path,
-      case when pg_trigger_depth() > 1 then 'PROPERTY_CASCADE' else 'MEDIA_ROW_DELETED' end
-    )
-    on conflict (bucket_id, storage_path) do nothing;
+  if owning_agent_id is not null
+    and not exists (select 1 from public.agent_profiles ap where ap.id = owning_agent_id) then
+    owning_agent_id := null;
   end if;
+
+  insert into public.property_media_cleanup_queue (property_id, agent_id, bucket_id, storage_path, reason)
+  values (
+    case when pg_trigger_depth() > 1 then null else old.property_id end,
+    owning_agent_id,
+    target_bucket,
+    old.storage_path,
+    case when pg_trigger_depth() > 1 then 'PROPERTY_CASCADE' else 'MEDIA_ROW_DELETED' end
+  )
+  on conflict (bucket_id, storage_path) do nothing;
   return old;
 end;
 $$;

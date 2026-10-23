@@ -5,11 +5,12 @@ import ListingEditorForm from "@/app/components/agent/ListingEditorForm";
 import { createListingDraftAction } from "@/app/agent/listings/actions";
 import { getAgentDashboardAccess } from "@/lib/data/agent-dashboard";
 import { createClient } from "@/lib/supabase/server";
+import { authPathWithNext } from "@/lib/auth/redirects";
 
 export default async function NewAgentListingPage() {
   const supabase = await createClient();
   const { data: { user }, error } = await supabase.auth.getUser();
-  if (error || !user) redirect("/auth/login");
+  if (error || !user) redirect(authPathWithNext("/auth/login", "/agent/listings/new"));
 
   const access = await getAgentDashboardAccess(supabase, user.id);
   if (!access || access.latestVerificationStatus !== "VERIFIED") redirect("/agent/dashboard");

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import Footer from "@/app/components/layout/Footer";
 import { getAgentDashboardAccess, getAgentDashboardListings } from "@/lib/data/agent-dashboard";
 import { createClient } from "@/lib/supabase/server";
+import { authPathWithNext } from "@/lib/auth/redirects";
 import type { AgentDashboardDisclosure, AgentDashboardProperty } from "@/lib/data/agent-dashboard";
 import type { ListingType, PropertyStatus } from "@/lib/types/property";
 
@@ -82,22 +83,31 @@ export default async function AgentDashboardPage({ searchParams }: { searchParam
   // An auth provider error cannot be treated as a valid session. Send the
   // visitor through the existing sign-in flow instead of rendering a data
   // failure state for someone whose session could not be verified.
-  if (authError || !user) redirect("/auth/login");
+  if (authError || !user) redirect(authPathWithNext("/auth/login", "/agent/dashboard"));
 
   const access = await getAgentDashboardAccess(supabase, user.id);
   if (!access || access.latestVerificationStatus !== "VERIFIED") {
     const hasAgentProfile = access !== null;
+    const verificationStatus = access?.latestVerificationStatus ?? null;
     return (
       <main className="min-h-[65vh] bg-[#f7f5ef] px-5 py-12 text-[#0b1f26] sm:px-8 sm:py-16">
         <div className="mx-auto max-w-3xl rounded-2xl border border-[#e4dfd5] bg-white px-6 py-12 text-center shadow-[0_8px_24px_rgba(11,31,38,0.04)] sm:px-12">
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#806316]">Agent workspace</p>
           <h1 className="mt-2 font-display text-3xl font-semibold text-[#172f35]">Dashboard access unavailable</h1>
           <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-[#58676a]">
-            {hasAgentProfile
-              ? "This account does not have an approved agent verification, so the agent dashboard is not available."
-              : "There is no agent profile linked to this account. The dashboard is available only to agents with approved verification."}
+            {!hasAgentProfile
+              ? "There is no agent profile linked to this account yet. Start onboarding to create one; profile creation does not grant verification or listing access."
+              : verificationStatus === "PENDING"
+                ? "An administrator has recorded a pending verification. Listing tools remain unavailable until the status is approved."
+                : verificationStatus === "REJECTED"
+                  ? "An administrator has recorded a rejected status. This app has no resubmission flow; contact a Propvault administrator for next steps."
+                  : "An agent profile exists, but no verification record is stored. This app has no verification submission flow, so contact a Propvault administrator. Listing tools remain unavailable until approval is recorded."}
           </p>
-          <Link href="/account" className="mt-7 inline-flex min-h-11 items-center rounded-lg bg-[#0b1f26] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#183b44] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Return to your account</Link>
+          <div className="mt-7 flex flex-wrap justify-center gap-3">
+            {!hasAgentProfile && <Link href="/agent/onboarding" className="inline-flex min-h-11 items-center rounded-lg bg-[#0b1f26] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#183b44] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Start onboarding</Link>}
+            {hasAgentProfile && <Link href="/agent/onboarding" className="inline-flex min-h-11 items-center rounded-lg border border-[#d8d4ca] px-5 text-sm font-semibold text-[#365c49] transition-colors hover:bg-[#faf9f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">View onboarding status</Link>}
+            <Link href="/account" className="inline-flex min-h-11 items-center rounded-lg border border-[#d8d4ca] px-5 text-sm font-semibold text-[#263c42] transition-colors hover:bg-[#faf9f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Your account</Link>
+          </div>
         </div>
       </main>
     );

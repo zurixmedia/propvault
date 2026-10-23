@@ -57,3 +57,14 @@ test("upload route bounds request bodies before parsing multipart data", async (
   assert.match(route, /detectMediaType\(rawKind, bytes\)/);
   assert.match(route, /isValidPropertyMediaPath\(bucket, storagePath, access\.agentId, access\.property\.id\)/);
 });
+
+test("migration and delete route preserve retry markers on storage failure", async () => {
+  const migration = await readFile(new URL("../supabase/migrations/0005_property_media_storage.sql", import.meta.url), "utf8");
+  const route = await readFile(new URL("../app/api/agent/properties/[id]/media/[kind]/route.ts", import.meta.url), "utf8");
+  assert.match(migration, /create table if not exists public\.property_media_cleanup_queue/);
+  assert.match(migration, /on conflict \(bucket_id, storage_path\) do nothing/);
+  assert.match(migration, /drop policy if exists "Propvault agents can upload property images"/);
+  assert.match(migration, /Unrecognized client-facing storage\.objects policy/);
+  assert.match(route, /if \(deleteObjectError\)/);
+  assert.doesNotMatch(route, /mediaId: media\.id,[\s\S]*\.insert\(/);
+});
