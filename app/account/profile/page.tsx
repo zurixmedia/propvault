@@ -5,7 +5,8 @@ import AccountProfileForm from "@/app/components/account/AccountProfileForm";
 import { saveAccountProfileAction } from "./actions";
 import { createClient } from "@/lib/supabase/server";
 
-export default async function AccountProfilePage() {
+export default async function AccountProfilePage({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {
+  const { notice } = await searchParams;
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) redirect("/auth/login?next=%2Faccount%2Fprofile");
@@ -24,6 +25,7 @@ export default async function AccountProfilePage() {
         <p className="mt-7 text-xs font-semibold uppercase tracking-[0.16em] text-[#806316]">Account details</p>
         <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#172f35] sm:text-4xl">Your profile name</h1>
         <p className="mt-3 text-sm leading-6 text-[#58676a]">This name is used for your private account record. Your public agent display name is managed separately.</p>
+        {notice === "profile-save-failed" && <p role="status" className="mt-5 rounded-xl border border-[#eadfbf] bg-[#fff8e6] px-4 py-3 text-sm leading-6 text-[#665528]">Your email was confirmed, but your account name did not save automatically. Add it here to finish setting up your account.</p>}
         <AccountProfileForm action={saveAccountProfileAction} initialFullName={profile?.full_name ?? ""} />
       </section>
       <Footer />

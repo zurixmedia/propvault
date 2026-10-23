@@ -39,7 +39,9 @@ export async function GET(request: NextRequest) {
       .eq("id", user.id)
       .select("id")
       .maybeSingle();
-    if (profileError || !profile) return loginRedirect(request, nextPath, "profile-save-failed");
+    if (profileError || !profile) {
+      return NextResponse.redirect(new URL("/account/profile?notice=profile-save-failed", request.url));
+    }
   }
 
   return NextResponse.redirect(new URL(nextPath, request.url));

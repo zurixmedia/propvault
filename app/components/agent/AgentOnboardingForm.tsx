@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useActionState } from "react";
-import { createAgentProfileAction } from "@/app/agent/onboarding/actions";
+import { createAgentProfileAction, type AgentOnboardingState } from "@/app/agent/onboarding/actions";
 
-const initialState = {};
+const initialState: AgentOnboardingState = {};
 const fieldClass = "mt-2 min-h-12 w-full rounded-lg border border-[#d9d4c9] bg-white px-4 text-sm text-[#172f35] outline-none focus-visible:border-[#8d6b12] focus-visible:ring-2 focus-visible:ring-[#c8a94c]/40";
 
 export default function AgentOnboardingForm({ initialFullName }: { initialFullName: string }) {
