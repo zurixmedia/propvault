@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import { notFound } from "next/navigation";
 import Footer from "@/app/components/layout/Footer";
 import { getPropertyPublicDetails } from "@/lib/data/property-public-details";
@@ -150,11 +151,7 @@ export default async function PropertyDetailPage({
           <div className="space-y-5 sm:space-y-7">
             <section aria-label="Property photos" className={cardClass}>
               <SectionTitle id="photos-title" eyebrow="Gallery">Property photos</SectionTitle>
-              <EmptyState>
-                {details.hasImageRecords
-                  ? "Photo records are associated with this listing, but the images are not currently available to view. Stored image paths are kept private."
-                  : "No public photo records are associated with this listing."}
-              </EmptyState>
+              {details.images.length ? <div className="mt-6 grid gap-3 sm:grid-cols-2">{details.images.map((image, index) => <div key={image.id} className={`relative overflow-hidden rounded-xl bg-[#ece9e1] ${index === 0 ? "aspect-[16/10] sm:col-span-2 sm:aspect-[16/8]" : "aspect-[16/10]"}`}><Image src={image.url} alt={image.alt_text || `${property.title} property photograph ${index + 1}`} fill unoptimized sizes={index === 0 ? "(max-width: 640px) 100vw, 900px" : "(max-width: 640px) 100vw, 450px"} className="object-cover" /></div>)}</div> : <EmptyState>{details.hasImageRecords ? "Photos are listed for this property but are not available to view right now." : "No public photo records are associated with this listing."}</EmptyState>}
             </section>
 
             <section aria-labelledby="description-title" className={cardClass}>
@@ -191,7 +188,7 @@ export default async function PropertyDetailPage({
 
             <section id="documents" aria-labelledby="documents-title" className={`${cardClass} scroll-mt-28`}>
               <SectionTitle id="documents-title" eyebrow="Available files">Documents</SectionTitle>
-              {details.documents.length ? <><ul className="mt-6 divide-y divide-[#efede7]">{details.documents.map((document) => <li key={document.id} className="flex flex-wrap items-center justify-between gap-2 py-4"><div><p className="font-medium text-[#263c42]">{document.document_name}</p><p className="mt-1 text-xs text-[#748084]">{document.document_type}</p></div><span className="text-xs text-[#748084]">Added {formatDate(document.created_at) ?? "date unavailable"}</span></li>)}</ul><p className="mt-3 text-xs leading-5 text-[#69777a]">File links are not available to display. Private storage paths are not shown.</p></> : <EmptyState>No public document records are available.</EmptyState>}
+              {details.documents.length ? <ul className="mt-6 divide-y divide-[#efede7]">{details.documents.map((document) => <li key={document.id} className="flex flex-wrap items-center justify-between gap-3 py-4"><div><p className="font-medium text-[#263c42]">{document.document_name}</p><p className="mt-1 text-xs text-[#748084]">{document.document_type} · public file</p></div><div className="flex items-center gap-4"><span className="text-xs text-[#748084]">Added {formatDate(document.created_at) ?? "date unavailable"}</span><a href={document.download_url} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center rounded-lg border border-[#d8d4ca] bg-white px-3 text-xs font-semibold text-[#365c49] hover:bg-[#f4f6f1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">View PDF</a></div></li>)}</ul> : <EmptyState>No public document records are available.</EmptyState>}
             </section>
 
             {(property.listing_type === "RENT" || property.listing_type === "BOTH") && <section id="rental" aria-labelledby="rental-title" className={`${cardClass} scroll-mt-28`}>

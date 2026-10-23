@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import type { Property } from "@/lib/types/property";
 
 function formatAmount(amount: number): string {
@@ -50,7 +51,7 @@ function getListingLabel(property: Property): string {
   }
 }
 
-export default function PropertyCard({ property }: { property: Property }) {
+export default function PropertyCard({ property }: { property: Property & { primaryImage?: { url: string; altText: string | null } | null } }) {
   const prices = getPrice(property);
   const facts = [
     property.bedrooms !== null
@@ -73,11 +74,8 @@ export default function PropertyCard({ property }: { property: Property }) {
         className="block rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#9b7618]"
         aria-label={`View ${property.title}, ${getListingLabel(property)}`}
       >
-        <div
-          className="flex aspect-[16/10] flex-col items-center justify-center gap-3 bg-[#ece9e1] text-[#59676a]"
-          role="img"
-          aria-label="Property photography unavailable"
-        >
+        <div className="relative flex aspect-[16/10] flex-col items-center justify-center gap-3 overflow-hidden bg-[#ece9e1] text-[#59676a]">
+          {property.primaryImage ? <Image src={property.primaryImage.url} alt={property.primaryImage.altText || `${property.title} property photograph`} fill unoptimized sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw" className="object-cover transition-transform duration-500 group-hover:scale-[1.025]" /> : <>
           <svg
             className="h-10 w-10 text-[#859092]"
             viewBox="0 0 24 24"
@@ -91,6 +89,7 @@ export default function PropertyCard({ property }: { property: Property }) {
           <span className="text-xs font-medium tracking-wide">
             Photography unavailable
           </span>
+          </>}
         </div>
 
         <div className="p-5 sm:p-6">

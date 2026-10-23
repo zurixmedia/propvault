@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import Footer from "@/app/components/layout/Footer";
 import ListingEditorForm, { type ListingEditorValues } from "@/app/components/agent/ListingEditorForm";
+import PropertyMediaManager, { type ManagedDocument, type ManagedImage } from "@/app/components/agent/PropertyMediaManager";
 import { updateListingAction } from "@/app/agent/listings/actions";
 import { getAgentDashboardAccess } from "@/lib/data/agent-dashboard";
 import { isValidUuid } from "@/lib/data/properties";
@@ -34,6 +35,37 @@ export default async function EditAgentListingPage({ params }: { params: Promise
     .eq("property_id", property.id)
     .maybeSingle();
   if (rentalError) throw new Error(`Could not load rental details: ${rentalError.message}`);
+
+  const [{ data: imageRows, error: imagesError }, { data: documentRows, error: documentsError }] = await Promise.all([
+    supabase.from("property_images").select("id, storage_path, alt_text, display_order, created_at").eq("property_id", property.id).order("display_order", { ascending: true }),
+    supabase.from("property_documents").select("id, storage_path, document_type, document_name, visibility, created_at").eq("property_id", property.id).order("created_at", { ascending: false }),
+  ]);
+  if (imagesError) throw new Error(`Could not load property images: ${imagesError.message}`);
+  if (documentsError) throw new Error(`Could not load property documents: ${documentsError.message}`);
+
+  const imagePaths = (imageRows ?? []).map((image) => image.storage_path);
+  const documentPaths = (documentRows ?? []).map((document) => document.storage_path);
+  const [{ data: imageUrls, error: imageSignError }, { data: documentUrls, error: documentSignError }] = await Promise.all([
+    imagePaths.length ? supabase.storage.from("property-images").createSignedUrls(imagePaths, 300) : Promise.resolve({ data: [], error: null }),
+    documentPaths.length ? supabase.storage.from("property-documents").createSignedUrls(documentPaths, 300) : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (imageSignError) throw new Error(`Could not prepare property image previews: ${imageSignError.message}`);
+  if (documentSignError) throw new Error(`Could not prepare property document links: ${documentSignError.message}`);
+
+  const signedImageMap = new Map((imageUrls ?? []).map((item) => [item.path, item.signedUrl]));
+  const signedDocumentMap = new Map((documentUrls ?? []).map((item) => [item.path, item.signedUrl]));
+  const images: ManagedImage[] = (imageRows ?? []).flatMap((image) => {
+    const url = signedImageMap.get(image.storage_path);
+    return url ? [{ id: image.id, altText: image.alt_text, displayOrder: image.display_order, createdAt: image.created_at, url }] : [];
+  });
+  const documents: ManagedDocument[] = (documentRows ?? []).map((document) => ({
+    id: document.id,
+    documentType: document.document_type,
+    documentName: document.document_name,
+    visibility: document.visibility,
+    createdAt: document.created_at,
+    url: signedDocumentMap.get(document.storage_path) ?? null,
+  }));
 
   let disclosureStatus: string | null = null;
   if (property.status === "PUBLISHED") {
@@ -79,6 +111,7 @@ export default async function EditAgentListingPage({ params }: { params: Promise
           <p className="mt-4 max-w-2xl text-sm leading-6 text-[#58676a] sm:text-base sm:leading-7">Changes are saved to this listing without changing its current status.</p>
         </header>
         <ListingEditorForm action={updateListingAction} initialValues={values} propertyId={property.id} mode="edit" />
+        <PropertyMediaManager propertyId={property.id} initialImages={images} initialDocuments={documents} />
       </div>
       <Footer />
     </main>

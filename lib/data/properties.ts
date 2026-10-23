@@ -28,6 +28,10 @@ export type PropertyDiscoveryFilters = {
   limit?: number;
 };
 
+export type PropertyWithPrimaryImage = Property & {
+  primaryImage: { url: string; altText: string | null } | null;
+};
+
 /**
  * Retrieves published properties from the database.
  *
@@ -40,7 +44,7 @@ export type PropertyDiscoveryFilters = {
  */
 export async function getPublishedProperties(
   filters: PropertyDiscoveryFilters = {},
-): Promise<Property[]> {
+): Promise<PropertyWithPrimaryImage[]> {
   const supabase = await createClient();
 
   let query = supabase
@@ -70,7 +74,30 @@ export async function getPublishedProperties(
     throw new Error(`Failed to fetch published properties: ${error.message}`);
   }
 
-  return (data ?? []) as unknown as Property[];
+  const properties = (data ?? []) as unknown as Property[];
+  if (properties.length === 0) return [];
+
+  const { data: images, error: imagesError } = await supabase
+    .from("property_images")
+    .select("property_id, storage_path, alt_text, display_order")
+    .in("property_id", properties.map((property) => property.id))
+    .order("display_order", { ascending: true });
+  if (imagesError) throw new Error(`Failed to fetch published property images: ${imagesError.message}`);
+
+  const paths = (images ?? []).map((image) => image.storage_path);
+  const { data: signedImages, error: signingError } = paths.length
+    ? await supabase.storage.from("property-images").createSignedUrls(paths, 300)
+    : { data: [], error: null };
+  if (signingError) throw new Error(`Failed to prepare published property images: ${signingError.message}`);
+
+  const signedByPath = new Map(paths.map((path, index) => [path, signedImages?.[index]?.signedUrl ?? null]));
+  const imageByProperty = new Map<string, { url: string; altText: string | null }>();
+  for (const image of images ?? []) {
+    const url = signedByPath.get(image.storage_path);
+    if (url && !imageByProperty.has(image.property_id)) imageByProperty.set(image.property_id, { url, altText: image.alt_text });
+  }
+
+  return properties.map((property) => ({ ...property, primaryImage: imageByProperty.get(property.id) ?? null }));
 }
 
 /**

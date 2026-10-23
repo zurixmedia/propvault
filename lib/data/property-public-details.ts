@@ -45,7 +45,11 @@ type PublicDocument = {
   document_type: string;
   document_name: string;
   created_at: string;
+  visibility: "PUBLIC";
+  download_url: string;
 };
+
+type PublicImage = { id: string; alt_text: string | null; display_order: number; url: string };
 
 type PublicRentalDetails = {
   deposit_amount: number | null;
@@ -64,6 +68,7 @@ export type PropertyPublicDetails = {
   occupancy: PublicOccupancyRecord[];
   documents: PublicDocument[];
   rental: PublicRentalDetails | null;
+  images: PublicImage[];
   hasImageRecords: boolean;
 };
 
@@ -110,9 +115,9 @@ export async function getPropertyPublicDetails(
         .eq("status", "VERIFIED"),
       supabase
         .from("property_images")
-        .select("id")
+        .select("id, storage_path, alt_text, display_order")
         .eq("property_id", propertyId)
-        .limit(1),
+        .order("display_order", { ascending: true }),
       supabase
         .from("builder_records")
         .select("builder_name, builder_license, architect_name, completion_year, plans_available")
@@ -125,7 +130,7 @@ export async function getPropertyPublicDetails(
         .order("occupied_from", { ascending: false }),
       supabase
         .from("property_documents")
-        .select("id, document_type, document_name, created_at")
+        .select("id, document_type, document_name, created_at, visibility, storage_path")
         .eq("property_id", propertyId)
         .order("created_at", { ascending: false }),
       listingType === "RENT" || listingType === "BOTH"
@@ -152,6 +157,26 @@ export async function getPropertyPublicDetails(
   throwIfError("document metadata", documentsResult.error);
   throwIfError("rental details", rentalResult.error);
   throwIfError("public agent profile", agentResult.error);
+
+  const imageRecords = imagesResult.data ?? [];
+  const imagePaths = imageRecords.map((image) => image.storage_path);
+  const { data: signedImages, error: imagesSignError } = imagePaths.length
+    ? await supabase.storage.from("property-images").createSignedUrls(imagePaths, 300)
+    : { data: [], error: null };
+  throwIfError("property image URLs", imagesSignError);
+  const imageUrls = new Map((signedImages ?? []).map((image) => [image.path, image.signedUrl]));
+  const images: PublicImage[] = imageRecords.flatMap((image) => {
+    const url = imageUrls.get(image.storage_path);
+    return url ? [{ id: image.id, alt_text: image.alt_text, display_order: image.display_order, url }] : [];
+  });
+
+  const documentRecords = documentsResult.data ?? [];
+  const documentPaths = documentRecords.map((document) => document.storage_path);
+  const { data: signedDocuments, error: documentsSignError } = documentPaths.length
+    ? await supabase.storage.from("property-documents").createSignedUrls(documentPaths, 300)
+    : { data: [], error: null };
+  throwIfError("public document URLs", documentsSignError);
+  const documentUrls = new Map((signedDocuments ?? []).map((document) => [document.path, document.signedUrl]));
 
   const disclosures = (disclosuresResult.data ?? []) as unknown as PublicDisclosure[];
   const disclosureIds = disclosures.map((disclosure) => disclosure.id);
@@ -199,8 +224,14 @@ export async function getPropertyPublicDetails(
     })),
     builder: builderResult.data as unknown as PublicBuilderRecord | null,
     occupancy: (occupancyResult.data ?? []) as unknown as PublicOccupancyRecord[],
-    documents: (documentsResult.data ?? []) as unknown as PublicDocument[],
+    documents: documentRecords.flatMap((document) => {
+      const url = documentUrls.get(document.storage_path);
+      return url && document.visibility === "PUBLIC"
+        ? [{ id: document.id, document_type: document.document_type, document_name: document.document_name, created_at: document.created_at, visibility: "PUBLIC" as const, download_url: url }]
+        : [];
+    }) as PublicDocument[],
     rental: rentalResult.data as unknown as PublicRentalDetails | null,
-    hasImageRecords: (imagesResult.data ?? []).length > 0,
+    images,
+    hasImageRecords: imageRecords.length > 0,
   };
 }
