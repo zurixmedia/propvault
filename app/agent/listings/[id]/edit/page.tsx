@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import Footer from "@/app/components/layout/Footer";
 import ListingEditorForm, { type ListingEditorValues } from "@/app/components/agent/ListingEditorForm";
-import PropertyMediaManager, { type ManagedDocument, type ManagedImage } from "@/app/components/agent/PropertyMediaManager";
+import PropertyMediaManager, { type ManagedCleanup, type ManagedDocument, type ManagedImage } from "@/app/components/agent/PropertyMediaManager";
 import { updateListingAction } from "@/app/agent/listings/actions";
 import { getAgentDashboardAccess } from "@/lib/data/agent-dashboard";
 import { isValidUuid } from "@/lib/data/properties";
@@ -36,12 +36,18 @@ export default async function EditAgentListingPage({ params }: { params: Promise
     .maybeSingle();
   if (rentalError) throw new Error(`Could not load rental details: ${rentalError.message}`);
 
-  const [{ data: imageRows, error: imagesError }, { data: documentRows, error: documentsError }] = await Promise.all([
+  const [
+    { data: imageRows, error: imagesError },
+    { data: documentRows, error: documentsError },
+    { data: cleanupRows, error: cleanupError },
+  ] = await Promise.all([
     supabase.from("property_images").select("id, storage_path, alt_text, display_order, created_at").eq("property_id", property.id).order("display_order", { ascending: true }),
     supabase.from("property_documents").select("id, storage_path, document_type, document_name, visibility, created_at").eq("property_id", property.id).order("created_at", { ascending: false }),
+    supabase.from("property_media_cleanup_queue").select("id, reason, created_at").eq("property_id", property.id).order("created_at", { ascending: true }),
   ]);
   if (imagesError) throw new Error(`Could not load property images: ${imagesError.message}`);
   if (documentsError) throw new Error(`Could not load property documents: ${documentsError.message}`);
+  if (cleanupError) throw new Error(`Could not load pending media cleanup: ${cleanupError.message}`);
 
   const imagePaths = (imageRows ?? []).map((image) => image.storage_path);
   const documentPaths = (documentRows ?? []).map((document) => document.storage_path);
@@ -66,6 +72,7 @@ export default async function EditAgentListingPage({ params }: { params: Promise
     createdAt: document.created_at,
     url: signedDocumentMap.get(document.storage_path) ?? null,
   }));
+  const cleanupItems: ManagedCleanup[] = (cleanupRows ?? []).map((item) => ({ id: item.id, reason: item.reason, createdAt: item.created_at }));
 
   let disclosureStatus: string | null = null;
   if (property.status === "PUBLISHED") {
@@ -111,7 +118,7 @@ export default async function EditAgentListingPage({ params }: { params: Promise
           <p className="mt-4 max-w-2xl text-sm leading-6 text-[#58676a] sm:text-base sm:leading-7">Changes are saved to this listing without changing its current status.</p>
         </header>
         <ListingEditorForm action={updateListingAction} initialValues={values} propertyId={property.id} mode="edit" />
-        <PropertyMediaManager propertyId={property.id} initialImages={images} initialDocuments={documents} />
+        <PropertyMediaManager propertyId={property.id} initialImages={images} initialDocuments={documents} initialCleanup={cleanupItems} />
       </div>
       <Footer />
     </main>

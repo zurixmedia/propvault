@@ -3,8 +3,9 @@
 import Image from "next/image";
 import { useState, type ChangeEvent, type FormEvent } from "react";
 
-export type ManagedImage = { id: string; altText: string | null; displayOrder: number; createdAt: string; url: string };
+export type ManagedImage = { id: string; altText: string | null; displayOrder: number; createdAt: string; url: string | null };
 export type ManagedDocument = { id: string; documentType: string; documentName: string; visibility: "PRIVATE" | "PUBLIC"; createdAt: string; url: string | null };
+export type ManagedCleanup = { id: string; reason: string; createdAt: string };
 
 const inputClass = "mt-2 min-h-11 w-full rounded-lg border border-[#d9d4c9] bg-white px-3 text-sm text-[#172f35] outline-none focus-visible:border-[#8d6b12] focus-visible:ring-2 focus-visible:ring-[#c8a94c]/40";
 
@@ -12,13 +13,16 @@ export default function PropertyMediaManager({
   propertyId,
   initialImages,
   initialDocuments,
+  initialCleanup,
 }: {
   propertyId: string;
   initialImages: ManagedImage[];
   initialDocuments: ManagedDocument[];
+  initialCleanup: ManagedCleanup[];
 }) {
   const [images, setImages] = useState(initialImages);
   const [documents, setDocuments] = useState(initialDocuments);
+  const [cleanupItems, setCleanupItems] = useState(initialCleanup);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [documentFile, setDocumentFile] = useState<File | null>(null);
   const [altText, setAltText] = useState("");
@@ -58,7 +62,9 @@ export default function PropertyMediaManager({
         setDocumentFile(null); setDocumentType(""); setVisibility("PRIVATE");
       }
       formElement.reset();
-      setMessage(kind === "image" ? "Image uploaded." : "Document uploaded.");
+      setMessage(kind === "image" && !(result.media as ManagedImage).url
+        ? "Image uploaded. Its preview link is unavailable right now; refresh to try again."
+        : kind === "image" ? "Image uploaded." : "Document uploaded.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The file could not be uploaded.");
     } finally { setBusy(false); }
@@ -82,6 +88,23 @@ export default function PropertyMediaManager({
     } finally { setBusy(false); }
   }
 
+  async function retryCleanup(cleanupId: string) {
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const response = await fetch(`${api}/cleanup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mediaId: cleanupId }),
+      });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error || "Storage cleanup could not be completed.");
+      setCleanupItems((current) => current.filter((item) => item.id !== cleanupId));
+      setMessage("Pending storage cleanup completed.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Storage cleanup could not be completed.");
+    } finally { setBusy(false); }
+  }
+
   return (
     <section aria-labelledby="media-title" className="mt-10 border-t border-[#e7e2d8] pt-8 sm:pt-10">
       <div className="max-w-2xl">
@@ -91,6 +114,12 @@ export default function PropertyMediaManager({
       </div>
 
       {(message || error) && <p role={error ? "alert" : "status"} className={`mt-5 rounded-lg border px-4 py-3 text-sm ${error ? "border-red-200 bg-red-50 text-red-800" : "border-[#c9d9c8] bg-[#f0f6ee] text-[#355640]"}`}>{error || message}</p>}
+
+      {cleanupItems.length > 0 && <div className="mt-5 rounded-xl border border-[#eadfbf] bg-[#fff8e6] p-4">
+        <h3 className="text-sm font-semibold text-[#665528]">Storage cleanup needs attention</h3>
+        <p className="mt-1 text-xs leading-5 text-[#665528]">A previous file operation could not confirm that its storage object was removed. Retry cleanup for this listing.</p>
+        <ul className="mt-3 space-y-2">{cleanupItems.map((item) => <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white/70 px-3 py-2"><span className="text-xs text-[#58676a]">{item.reason.replace(/_/g, " ").toLowerCase()}</span><button type="button" disabled={busy} onClick={() => retryCleanup(item.id)} className="min-h-10 rounded-md px-3 text-xs font-semibold text-[#725810] underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-[#9b7618] disabled:opacity-50">Retry cleanup</button></li>)}</ul>
+      </div>}
 
       <div className="mt-6 grid gap-5 lg:grid-cols-2">
         <form onSubmit={(event) => upload(event, "image")} className="rounded-2xl border border-[#e4dfd5] bg-white p-5 sm:p-6">
@@ -106,7 +135,7 @@ export default function PropertyMediaManager({
           <ul className="mt-5 space-y-3">
             {images.map((image) => <li key={image.id} className="flex items-center gap-3 rounded-xl bg-[#faf9f5] p-3">
               <div className="relative h-16 w-20 shrink-0 overflow-hidden rounded-lg bg-[#ece9e1]">
-                <Image src={image.url} alt={image.altText || "Property photograph"} fill unoptimized sizes="80px" className="object-cover" />
+                {image.url ? <Image src={image.url} alt={image.altText || "Property photograph"} fill unoptimized sizes="80px" className="object-cover" /> : <span className="flex h-full items-center justify-center px-1 text-center text-[10px] text-[#58676a]">Preview unavailable</span>}
               </div>
               <p className="min-w-0 flex-1 truncate text-xs text-[#58676a]">{image.altText || "No image description"}</p>
               <button type="button" disabled={busy} onClick={() => remove("image", image.id)} className="min-h-10 rounded-md px-3 text-xs font-semibold text-[#80413d] underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-[#9b7618] disabled:opacity-50">Remove</button>
