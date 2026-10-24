@@ -92,6 +92,14 @@ test("Stage 7 depends on ordered Stage 5 and 6, and listing authorization stays 
   assert.match(listingActions, /status: "DRAFT"/);
   assert.match(propertyPolicy, /private\.is_verified_agent\(agent_id\)/);
   assert.match(propertyPolicy, /status = 'DRAFT'/);
+  for (const table of [
+    "property_disclosures", "structural_reports", "property_issues",
+    "builder_records", "occupancy_records", "rental_details",
+  ]) {
+    assert.match(migration, new RegExp(`on public\\.${table}[\\s\\S]*?private\\.is_verified_agent\\(`));
+  }
+  assert.match(migration, /related-table write policies are missing or changed/);
+  assert.match(migration, /Unrecognized client-facing write policy/);
   assert.doesNotMatch(migration, /update public\.properties[\s\S]*status\s*=\s*'PUBLISHED'/i);
 });
 

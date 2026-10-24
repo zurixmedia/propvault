@@ -5,6 +5,7 @@ do $$
 declare
   guarded_policy_count integer;
   existing_policy record;
+  related_write_policy_count integer;
 begin
   if to_regclass('public.property_media_cleanup_queue') is null
     or to_regclass('public.agent_verifications') is null then
@@ -26,6 +27,100 @@ begin
   if guarded_policy_count <> 3 then
     raise exception 'Stage 7 requires all verified-agent property write policies from 0006. Do not skip or reorder migrations.';
   end if;
+
+  -- These Stage 3 policies also mutate listing data. Validate every expected
+  -- policy and stop if an unknown client-facing write policy needs review.
+  select count(*) into related_write_policy_count
+  from pg_policies
+  where schemaname = 'public'
+    and tablename in (
+      'property_disclosures', 'structural_reports', 'property_issues',
+      'builder_records', 'occupancy_records', 'rental_details'
+    )
+    and policyname in (
+      'Agents can create draft disclosures',
+      'Agents can update unverified disclosures',
+      'Agents can delete draft disclosures',
+      'Agents can create structural reports',
+      'Agents can update structural reports',
+      'Agents can delete structural reports',
+      'Agents can manage issues on their properties',
+      'Agents can create builder records',
+      'Agents can update builder records',
+      'Agents can delete builder records',
+      'Agents can manage occupancy records',
+      'Agents can manage rental details'
+    )
+    and cmd in ('INSERT', 'UPDATE', 'DELETE', 'ALL');
+
+  if related_write_policy_count <> 12 then
+    raise exception 'Expected Stage 3 related-table write policies are missing or changed; inspect before Stage 7.';
+  end if;
+
+  for existing_policy in
+    select tablename, policyname, cmd, roles, qual, with_check
+    from pg_policies
+    where schemaname = 'public'
+      and tablename in (
+        'property_disclosures', 'structural_reports', 'property_issues',
+        'builder_records', 'occupancy_records', 'rental_details'
+      )
+      and cmd in ('INSERT', 'UPDATE', 'DELETE', 'ALL')
+      and roles && array['anon'::name, 'authenticated'::name, 'public'::name]
+  loop
+    if existing_policy.policyname not in (
+      'Agents can create draft disclosures',
+      'Agents can update unverified disclosures',
+      'Agents can delete draft disclosures',
+      'Agents can create structural reports',
+      'Agents can update structural reports',
+      'Agents can delete structural reports',
+      'Agents can manage issues on their properties',
+      'Agents can create builder records',
+      'Agents can update builder records',
+      'Agents can delete builder records',
+      'Agents can manage occupancy records',
+      'Agents can manage rental details'
+    ) then
+      raise exception 'Unrecognized client-facing write policy %.%; inspect before Stage 7.',
+        existing_policy.tablename, existing_policy.policyname;
+    end if;
+    if not (
+      (existing_policy.tablename = 'property_disclosures' and (
+        (existing_policy.policyname = 'Agents can create draft disclosures' and existing_policy.cmd = 'INSERT')
+        or (existing_policy.policyname = 'Agents can update unverified disclosures' and existing_policy.cmd = 'UPDATE')
+        or (existing_policy.policyname = 'Agents can delete draft disclosures' and existing_policy.cmd = 'DELETE')
+      ))
+      or (existing_policy.tablename = 'structural_reports' and (
+        (existing_policy.policyname = 'Agents can create structural reports' and existing_policy.cmd = 'INSERT')
+        or (existing_policy.policyname = 'Agents can update structural reports' and existing_policy.cmd = 'UPDATE')
+        or (existing_policy.policyname = 'Agents can delete structural reports' and existing_policy.cmd = 'DELETE')
+      ))
+      or (existing_policy.tablename = 'property_issues'
+        and existing_policy.policyname = 'Agents can manage issues on their properties'
+        and existing_policy.cmd = 'ALL')
+      or (existing_policy.tablename = 'builder_records' and (
+        (existing_policy.policyname = 'Agents can create builder records' and existing_policy.cmd = 'INSERT')
+        or (existing_policy.policyname = 'Agents can update builder records' and existing_policy.cmd = 'UPDATE')
+        or (existing_policy.policyname = 'Agents can delete builder records' and existing_policy.cmd = 'DELETE')
+      ))
+      or (existing_policy.tablename = 'occupancy_records'
+        and existing_policy.policyname = 'Agents can manage occupancy records'
+        and existing_policy.cmd = 'ALL')
+      or (existing_policy.tablename = 'rental_details'
+        and existing_policy.policyname = 'Agents can manage rental details'
+        and existing_policy.cmd = 'ALL')
+    ) then
+      raise exception 'Related-table policy %.% has an unexpected table or command; inspect before Stage 7.',
+        existing_policy.tablename, existing_policy.policyname;
+    end if;
+    if existing_policy.roles <> array['authenticated'::name]
+      or (coalesce(existing_policy.qual, '') || ' ' || coalesce(existing_policy.with_check, '')) not ilike '%is_property_agent%'
+      or lower(coalesce(existing_policy.qual, '') || ' ' || coalesce(existing_policy.with_check, '')) like '%true%' then
+      raise exception 'Related-table policy %.% has unexpected roles or owner predicate; inspect before Stage 7.',
+        existing_policy.tablename, existing_policy.policyname;
+    end if;
+  end loop;
 
   if exists (
     select 1 from pg_policies
@@ -100,6 +195,206 @@ begin
 end;
 $$;
 
+-- Preserve the existing owner, draft/submitted, and disclosure relationship
+-- checks while requiring verified-agent status for every related-table write.
+drop policy "Agents can create draft disclosures" on public.property_disclosures;
+create policy "Agents can create draft disclosures"
+on public.property_disclosures for insert to authenticated
+with check (
+  (select private.is_property_agent(property_id))
+  and exists (
+    select 1 from public.properties p
+    where p.id = property_id and (select private.is_verified_agent(p.agent_id))
+  )
+  and status in ('DRAFT', 'SUBMITTED')
+);
+
+drop policy "Agents can update unverified disclosures" on public.property_disclosures;
+create policy "Agents can update unverified disclosures"
+on public.property_disclosures for update to authenticated
+using (
+  (select private.is_property_agent(property_id))
+  and exists (
+    select 1 from public.properties p
+    where p.id = property_id and (select private.is_verified_agent(p.agent_id))
+  )
+  and status in ('DRAFT', 'SUBMITTED')
+)
+with check (
+  (select private.is_property_agent(property_id))
+  and exists (
+    select 1 from public.properties p
+    where p.id = property_id and (select private.is_verified_agent(p.agent_id))
+  )
+  and status in ('DRAFT', 'SUBMITTED')
+);
+
+drop policy "Agents can delete draft disclosures" on public.property_disclosures;
+create policy "Agents can delete draft disclosures"
+on public.property_disclosures for delete to authenticated
+using (
+  (select private.is_property_agent(property_id))
+  and exists (
+    select 1 from public.properties p
+    where p.id = property_id and (select private.is_verified_agent(p.agent_id))
+  )
+  and status = 'DRAFT'
+);
+
+drop policy "Agents can create structural reports" on public.structural_reports;
+create policy "Agents can create structural reports"
+on public.structural_reports for insert to authenticated
+with check (
+  exists (
+    select 1 from public.property_disclosures pd
+    join public.properties p on p.id = pd.property_id
+    where pd.id = disclosure_id
+      and (select private.is_property_agent(pd.property_id))
+      and (select private.is_verified_agent(p.agent_id))
+      and pd.status in ('DRAFT', 'SUBMITTED')
+  )
+);
+
+drop policy "Agents can update structural reports" on public.structural_reports;
+create policy "Agents can update structural reports"
+on public.structural_reports for update to authenticated
+using (
+  exists (
+    select 1 from public.property_disclosures pd
+    join public.properties p on p.id = pd.property_id
+    where pd.id = disclosure_id
+      and (select private.is_property_agent(pd.property_id))
+      and (select private.is_verified_agent(p.agent_id))
+      and pd.status in ('DRAFT', 'SUBMITTED')
+  )
+)
+with check (
+  exists (
+    select 1 from public.property_disclosures pd
+    join public.properties p on p.id = pd.property_id
+    where pd.id = disclosure_id
+      and (select private.is_property_agent(pd.property_id))
+      and (select private.is_verified_agent(p.agent_id))
+      and pd.status in ('DRAFT', 'SUBMITTED')
+  )
+);
+
+drop policy "Agents can delete structural reports" on public.structural_reports;
+create policy "Agents can delete structural reports"
+on public.structural_reports for delete to authenticated
+using (
+  exists (
+    select 1 from public.property_disclosures pd
+    join public.properties p on p.id = pd.property_id
+    where pd.id = disclosure_id
+      and (select private.is_property_agent(pd.property_id))
+      and (select private.is_verified_agent(p.agent_id))
+      and pd.status in ('DRAFT', 'SUBMITTED')
+  )
+);
+
+drop policy "Agents can manage issues on their properties" on public.property_issues;
+create policy "Agents can manage issues on their properties"
+on public.property_issues for all to authenticated
+using (
+  exists (
+    select 1 from public.structural_reports sr
+    join public.property_disclosures pd on pd.id = sr.disclosure_id
+    join public.properties p on p.id = pd.property_id
+    where sr.id = structural_report_id
+      and (select private.is_property_agent(pd.property_id))
+      and (select private.is_verified_agent(p.agent_id))
+      and pd.status in ('DRAFT', 'SUBMITTED')
+  )
+)
+with check (
+  exists (
+    select 1 from public.structural_reports sr
+    join public.property_disclosures pd on pd.id = sr.disclosure_id
+    join public.properties p on p.id = pd.property_id
+    where sr.id = structural_report_id
+      and (select private.is_property_agent(pd.property_id))
+      and (select private.is_verified_agent(p.agent_id))
+      and pd.status in ('DRAFT', 'SUBMITTED')
+  )
+);
+
+drop policy "Agents can create builder records" on public.builder_records;
+create policy "Agents can create builder records"
+on public.builder_records for insert to authenticated
+with check (
+  exists (
+    select 1 from public.properties p where p.id = property_id
+      and (select private.is_property_agent(p.id))
+      and (select private.is_verified_agent(p.agent_id))
+  )
+);
+
+drop policy "Agents can update builder records" on public.builder_records;
+create policy "Agents can update builder records"
+on public.builder_records for update to authenticated
+using (
+  exists (
+    select 1 from public.properties p where p.id = property_id
+      and (select private.is_property_agent(p.id))
+      and (select private.is_verified_agent(p.agent_id))
+  )
+)
+with check (
+  exists (
+    select 1 from public.properties p where p.id = property_id
+      and (select private.is_property_agent(p.id))
+      and (select private.is_verified_agent(p.agent_id))
+  )
+);
+
+drop policy "Agents can delete builder records" on public.builder_records;
+create policy "Agents can delete builder records"
+on public.builder_records for delete to authenticated
+using (
+  exists (
+    select 1 from public.properties p where p.id = property_id
+      and (select private.is_property_agent(p.id))
+      and (select private.is_verified_agent(p.agent_id))
+  )
+);
+
+drop policy "Agents can manage occupancy records" on public.occupancy_records;
+create policy "Agents can manage occupancy records"
+on public.occupancy_records for all to authenticated
+using (
+  exists (
+    select 1 from public.properties p where p.id = property_id
+      and (select private.is_property_agent(p.id))
+      and (select private.is_verified_agent(p.agent_id))
+  )
+)
+with check (
+  exists (
+    select 1 from public.properties p where p.id = property_id
+      and (select private.is_property_agent(p.id))
+      and (select private.is_verified_agent(p.agent_id))
+  )
+);
+
+drop policy "Agents can manage rental details" on public.rental_details;
+create policy "Agents can manage rental details"
+on public.rental_details for all to authenticated
+using (
+  exists (
+    select 1 from public.properties p where p.id = property_id
+      and (select private.is_property_agent(p.id))
+      and (select private.is_verified_agent(p.agent_id))
+  )
+)
+with check (
+  exists (
+    select 1 from public.properties p where p.id = property_id
+      and (select private.is_property_agent(p.id))
+      and (select private.is_verified_agent(p.agent_id))
+  )
+);
+
 -- Restrict the legacy licence column and its writes; submitted credentials live
 -- only in the applicant-owned/private review workflow below.
 revoke all on table public.agent_profiles from anon, authenticated;
@@ -114,7 +409,7 @@ grant update (display_name, avatar_url, bio, specializations, years_experience)
 -- Applicants may read their status only; reviewer identity and notes are not
 -- selectable through the legacy verification table.
 revoke all on table public.agent_verifications from anon, authenticated;
-grant select (agent_id, status, created_at) on table public.agent_verifications to authenticated;
+grant select (id, agent_id, status, created_at) on table public.agent_verifications to authenticated;
 
 create table public.agent_verification_applications (
   id uuid primary key default gen_random_uuid(),
