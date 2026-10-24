@@ -519,6 +519,7 @@ grant execute on function public.is_current_user_propvault_admin() to authentica
 
 create or replace function public.submit_agent_verification_application(
   p_full_name text,
+  p_display_name text,
   p_agency_name text,
   p_jurisdiction text,
   p_credential_name text default null,
@@ -536,6 +537,7 @@ declare
   latest_verification_status text;
   application_id uuid;
   normalized_full_name text := nullif(btrim(p_full_name), '');
+  normalized_display_name text := nullif(btrim(p_display_name), '');
   normalized_agency_name text := nullif(btrim(p_agency_name), '');
   normalized_jurisdiction text := nullif(btrim(p_jurisdiction), '');
   normalized_credential_name text := nullif(btrim(p_credential_name), '');
@@ -553,6 +555,9 @@ begin
   if normalized_full_name is null or char_length(normalized_full_name) not between 2 and 120 then
     raise exception 'Enter your full name using 2 to 120 characters.' using errcode = '22023';
   end if;
+  if normalized_display_name is null or char_length(normalized_display_name) not between 2 and 100 then
+    raise exception 'Enter a public display name using 2 to 100 characters.' using errcode = '22023';
+  end if;
   if normalized_agency_name is not null and char_length(normalized_agency_name) > 160 then
     raise exception 'Keep your agency or business name under 160 characters.' using errcode = '22023';
   end if;
@@ -569,13 +574,25 @@ begin
     raise exception 'Enter both credential fields, or leave both empty if they do not apply.' using errcode = '22023';
   end if;
 
-  select ap.id into target_agent_id
-  from public.agent_profiles ap
-  where ap.profile_id = applicant_id
+  perform 1
+  from public.profiles p
+  where p.id = applicant_id
   for update;
-  if target_agent_id is null then
-    raise exception 'Create your agent profile before submitting for verification.' using errcode = 'P0002';
+  if not found then
+    raise exception 'The account profile could not be found.' using errcode = 'P0002';
   end if;
+
+  -- Keep account/profile changes, the application, the authorization ledger,
+  -- and its audit event in one transaction. A failed submission leaves none.
+  update public.profiles
+  set full_name = normalized_full_name, updated_at = now()
+  where id = applicant_id;
+
+  insert into public.agent_profiles (profile_id, display_name)
+  values (applicant_id, normalized_display_name)
+  on conflict (profile_id) do update
+    set display_name = excluded.display_name, updated_at = now()
+  returning id into target_agent_id;
 
   select a.status into latest_application_status
   from public.agent_verification_applications a
@@ -609,9 +626,6 @@ begin
     end if;
   end if;
 
-  update public.profiles set full_name = normalized_full_name, updated_at = now()
-  where id = applicant_id;
-
   insert into public.agent_verification_applications (
     agent_id, full_name, agency_name, jurisdiction, credential_name, credential_number, status
   ) values (
@@ -629,8 +643,8 @@ begin
   return application_id;
 end;
 $$;
-revoke all on function public.submit_agent_verification_application(text, text, text, text, text) from public, anon;
-grant execute on function public.submit_agent_verification_application(text, text, text, text, text) to authenticated;
+revoke all on function public.submit_agent_verification_application(text, text, text, text, text, text) from public, anon;
+grant execute on function public.submit_agent_verification_application(text, text, text, text, text, text) to authenticated;
 
 create or replace function public.admin_list_pending_agent_applications()
 returns table (

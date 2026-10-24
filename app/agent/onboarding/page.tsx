@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import Footer from "@/app/components/layout/Footer";
 import AgentOnboardingForm from "@/app/components/agent/AgentOnboardingForm";
 import AccountBackdrop from "@/app/components/auth/AccountBackdrop";
-import { getAgentDashboardAccess } from "@/lib/data/agent-dashboard";
+import { AgentDashboardAccessError, getAgentDashboardAccess } from "@/lib/data/agent-dashboard";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function AgentOnboardingPage({ searchParams }: { searchParams: Promise<{ submitted?: string }> }) {
@@ -12,7 +12,17 @@ export default async function AgentOnboardingPage({ searchParams }: { searchPara
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) redirect("/auth/login?next=%2Fagent%2Fonboarding");
 
-  const access = await getAgentDashboardAccess(supabase, user.id);
+  let access: Awaited<ReturnType<typeof getAgentDashboardAccess>> = null;
+  let statusUnavailable = false;
+  try {
+    access = await getAgentDashboardAccess(supabase, user.id);
+  } catch (error) {
+    statusUnavailable = true;
+    console.error("[agent-verification] onboarding status load failed", {
+      code: error instanceof AgentDashboardAccessError ? error.code : "unknown",
+      message: error instanceof Error ? error.message : "Unknown status lookup error",
+    });
+  }
   const { data: profile, error: profileError } = await supabase
     .from("profiles")
     .select("full_name")
@@ -44,7 +54,12 @@ export default async function AgentOnboardingPage({ searchParams }: { searchPara
         <Link href="/account" className="inline-flex min-h-9 items-center text-sm font-semibold text-[#365c49] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">← Your account</Link>
         <p className="mt-7 text-xs font-semibold uppercase tracking-[0.16em] text-[#806316]">Agent onboarding</p>
 
-        {!user.email_confirmed_at ? (
+        {statusUnavailable ? (
+          <>
+            <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#172f35] sm:text-4xl">We can’t check your application status right now.</h1>
+            <p role="alert" className="mt-4 rounded-xl border border-[#eadfbf] bg-[#fff8e6] px-4 py-3 text-sm leading-6 text-[#665528]">The application system may not be installed on this site yet. No new application was submitted. Please contact Propvault support or try again later.</p>
+          </>
+        ) : !user.email_confirmed_at ? (
           <>
             <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#172f35] sm:text-4xl">Confirm your email to continue.</h1>
             <p role="status" className="mt-4 rounded-xl border border-[#eadfbf] bg-[#fff8e6] px-4 py-3 text-sm leading-6 text-[#665528]">Your account email must be confirmed before an agent application can be submitted. Use the confirmation message sent to your email, then return here.</p>

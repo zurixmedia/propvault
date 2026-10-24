@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { validateAgentApplication } from "../lib/security/agent-verification.ts";
+import { getAgentSubmissionErrorMessage, isMissingAgentApplicationSchema } from "../lib/security/agent-submission-errors.ts";
 
 const migrationUrl = new URL("../supabase/migrations/0007_agent_verification_admin_review.sql", import.meta.url);
 
@@ -41,10 +42,32 @@ test("applicant validation requires jurisdiction and paired optional credential 
 test("database submission requires confirmed ownership and serializes duplicate pending submissions", async () => {
   const migration = await readFile(migrationUrl, "utf8");
   assert.match(migration, /auth\.users u[\s\S]*email_confirmed_at is not null/);
-  assert.match(migration, /where ap\.profile_id = applicant_id\s+for update/i);
+  assert.match(migration, /where p\.id = applicant_id\s+for update/i);
+  assert.match(migration, /insert into public\.agent_profiles \(profile_id, display_name\)[\s\S]*on conflict \(profile_id\) do update[\s\S]*returning id into target_agent_id/i);
+  assert.match(migration, /p_display_name text/);
+  assert.match(migration, /submit_agent_verification_application\(text, text, text, text, text, text\)/);
   assert.match(migration, /create unique index agent_verification_applications_one_pending_per_agent_idx[\s\S]*where status = 'PENDING'/);
   assert.match(migration, /latest_application_status = 'PENDING'[\s\S]*already awaiting review/);
   assert.match(migration, /insert into public\.agent_verifications \(agent_id, status, verified_at, verified_by, notes\)[\s\S]*'PENDING'/);
+});
+
+test("submission errors identify missing Stage 7 schema without exposing submitted details", async () => {
+  const action = await readFile(new URL("../app/agent/onboarding/actions.ts", import.meta.url), "utf8");
+  const errorMessages = await readFile(new URL("../lib/security/agent-submission-errors.ts", import.meta.url), "utf8");
+  assert.equal(isMissingAgentApplicationSchema("PGRST202"), true);
+  assert.equal(isMissingAgentApplicationSchema("PGRST205"), true);
+  assert.equal(isMissingAgentApplicationSchema("42883"), true);
+  assert.equal(isMissingAgentApplicationSchema("23505"), false);
+  assert.match(getAgentSubmissionErrorMessage("PGRST202"), /system is not fully installed/);
+  assert.match(getAgentSubmissionErrorMessage("23505"), /pending application may already exist/);
+  assert.match(errorMessages, /application system is not fully installed yet/);
+  assert.match(action, /application RPC failed[\s\S]*code: submissionError\.code/);
+  assert.match(action, /getAgentSubmissionErrorMessage\(submissionError\.code\)/);
+  assert.match(action, /\[redacted\]/);
+  assert.match(action, /submissionError\.message/);
+  assert.doesNotMatch(action, /\.from\("agent_profiles"\)\s*\.(insert|update)/);
+  assert.doesNotMatch(action, /\.from\("profiles"\)\s*\.update/);
+  assert.match(action, /p_display_name: displayName/);
 });
 
 test("application states and review transitions keep rejection terminal and changes request resubmittable", async () => {

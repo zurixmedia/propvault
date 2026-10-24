@@ -43,6 +43,13 @@ export type AgentDashboardDisclosure = {
 
 type SupabaseServerClient = Awaited<ReturnType<typeof import("@/lib/supabase/server").createClient>>;
 
+export class AgentDashboardAccessError extends Error {
+  constructor(message: string, readonly code: string | null) {
+    super(message);
+    this.name = "AgentDashboardAccessError";
+  }
+}
+
 /**
  * The caller supplies a user ID obtained from auth.getUser(). Both queries use
  * the signed-in server client and rely on the corresponding owner-only RLS
@@ -59,7 +66,7 @@ export async function getAgentDashboardAccess(
     .maybeSingle();
 
   if (agentError) {
-    throw new Error(`Failed to load the signed-in agent profile: ${agentError.message}`);
+    throw new AgentDashboardAccessError(`Failed to load the signed-in agent profile: ${agentError.message}`, agentError.code);
   }
   if (!agentRow) return null;
 
@@ -82,10 +89,10 @@ export async function getAgentDashboardAccess(
   ]);
 
   if (verificationResult.error) {
-    throw new Error(`Failed to load agent authorization status: ${verificationResult.error.message}`);
+    throw new AgentDashboardAccessError(`Failed to load agent authorization status: ${verificationResult.error.message}`, verificationResult.error.code);
   }
   if (applicationResult.error) {
-    throw new Error(`Failed to load agent application status: ${applicationResult.error.message}`);
+    throw new AgentDashboardAccessError(`Failed to load agent application status: ${applicationResult.error.message}`, applicationResult.error.code);
   }
 
   return {
