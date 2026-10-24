@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { safeInternalRedirect } from "@/lib/auth/redirects";
+import { readConfirmationCallbackParams } from "@/lib/auth/redirects";
 import { createClient } from "@/lib/supabase/server";
 
 function loginRedirect(request: NextRequest, nextPath: string, auth: string) {
@@ -10,13 +10,11 @@ function loginRedirect(request: NextRequest, nextPath: string, auth: string) {
 }
 
 export async function GET(request: NextRequest) {
-  const nextPath = safeInternalRedirect(request.nextUrl.searchParams.get("next"));
-  const providerError = request.nextUrl.searchParams.get("error_code") ?? request.nextUrl.searchParams.get("error");
+  const { nextPath, providerError, code } = readConfirmationCallbackParams(request.nextUrl.searchParams);
   if (providerError) {
     return loginRedirect(request, nextPath, providerError === "otp_expired" ? "confirmation-expired" : "confirmation-invalid");
   }
 
-  const code = request.nextUrl.searchParams.get("code");
   if (!code) return loginRedirect(request, nextPath, "confirmation-invalid");
 
   const supabase = await createClient();
