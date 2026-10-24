@@ -16,18 +16,18 @@ export default function Hero() {
         </div>
       </div>
 
-      <form action="/properties" method="get" role="search" aria-label="Search properties" className="relative z-10 mx-auto -mt-5 grid max-w-5xl gap-3 rounded-2xl border border-[#e8e3d9] bg-white p-4 shadow-[0_14px_38px_rgba(11,31,38,0.12)] sm:-mt-7 sm:grid-cols-[minmax(0,1fr)_minmax(10rem,0.55fr)_auto] sm:items-end sm:rounded-full sm:px-6 sm:py-4">
-        <div className="min-w-0">
+      <form action="/properties" method="get" role="search" aria-label="Search properties" className="relative z-10 mx-auto -mt-5 grid w-full max-w-6xl gap-0 rounded-[1.5rem] border border-[#e8e3d9] bg-white p-3 shadow-[0_18px_48px_rgba(11,31,38,0.14)] sm:-mt-7 sm:p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,0.78fr)] md:rounded-[1.75rem] lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.72fr)_auto] lg:items-center lg:rounded-full lg:px-5 lg:py-3">
+        <div className="min-w-0 px-3 py-2 sm:px-4 md:py-3 lg:py-2">
           <label htmlFor="home-city" className="mb-1.5 block text-xs font-semibold text-[#263c42]">City</label>
-          <input id="home-city" name="q" type="search" maxLength={100} placeholder="Search destinations" className="min-h-10 w-full min-w-0 rounded-lg border-0 bg-transparent px-0 text-sm text-[#0b1f26] placeholder:text-[#788487] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]" />
+          <input id="home-city" name="q" type="search" maxLength={100} placeholder="Search destinations" className="min-h-10 w-full min-w-0 rounded-lg border-0 bg-transparent px-0 text-[15px] text-[#0b1f26] placeholder:text-[#788487] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]" />
         </div>
-        <div className="min-w-0 border-t border-[#eeeae2] pt-2 sm:border-l sm:border-t-0 sm:pl-5 sm:pt-0">
+        <div className="min-w-0 border-t border-[#eeeae2] px-3 py-2 sm:px-4 md:border-l md:border-t-0 md:py-3 lg:py-2">
           <label htmlFor="home-listing-type" className="mb-1.5 block text-xs font-semibold text-[#263c42]">Listing type</label>
-          <select id="home-listing-type" name="type" defaultValue="" className="min-h-10 w-full rounded-lg border-0 bg-transparent px-0 text-sm text-[#0b1f26] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">
+          <select id="home-listing-type" name="type" defaultValue="" className="min-h-10 w-full rounded-lg border-0 bg-transparent px-0 text-[15px] text-[#0b1f26] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">
             <option value="">For sale or rent</option><option value="SALE">For sale</option><option value="RENT">For rent</option>
           </select>
         </div>
-        <button type="submit" className="min-h-11 rounded-full bg-[#eca13b] px-6 text-sm font-semibold text-[#17272c] transition-colors hover:bg-[#f2b457] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618] sm:min-w-28">Search</button>
+        <button type="submit" className="mt-2 min-h-12 w-full rounded-full bg-[#eca13b] px-7 text-sm font-semibold text-[#17272c] transition-[background-color,transform] hover:-translate-y-0.5 hover:bg-[#f2b457] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618] active:translate-y-0 md:col-span-2 lg:col-span-1 lg:mt-0 lg:min-w-32 lg:w-auto">Search</button>
       </form>
     </section>
   );
