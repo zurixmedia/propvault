@@ -1,4 +1,5 @@
 import type { ListingType, PropertyStatus } from "@/lib/types/property";
+import type { AgentApplicationStatus } from "@/lib/types/agent-verification";
 
 export type DashboardAgent = {
   id: string;
@@ -8,7 +9,16 @@ export type DashboardAgent = {
 export type AgentDashboardAccess = {
   agent: DashboardAgent;
   latestVerificationStatus: "PENDING" | "VERIFIED" | "REJECTED" | null;
+  applicationStatus: AgentApplicationStatus | null;
+  applicantFeedback: string | null;
 };
+
+export function getAgentApplicationDisplayStatus(access: AgentDashboardAccess | null) {
+  if (!access) return null;
+  if (access.latestVerificationStatus === "VERIFIED") return "VERIFIED" as const;
+  if (access.applicationStatus === "VERIFIED") return access.latestVerificationStatus;
+  return access.applicationStatus ?? access.latestVerificationStatus;
+}
 
 export type AgentDashboardProperty = {
   id: string;
@@ -53,21 +63,36 @@ export async function getAgentDashboardAccess(
   }
   if (!agentRow) return null;
 
-  const { data: verificationRow, error: verificationError } = await supabase
-    .from("agent_verifications")
-    .select("status")
-    .eq("agent_id", agentRow.id)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  const [verificationResult, applicationResult] = await Promise.all([
+    supabase
+      .from("agent_verifications")
+      .select("status")
+      .eq("agent_id", agentRow.id)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from("agent_verification_applications")
+      .select("status, applicant_feedback")
+      .eq("agent_id", agentRow.id)
+      .order("application_number", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
 
-  if (verificationError) {
-    throw new Error(`Failed to load agent authorization status: ${verificationError.message}`);
+  if (verificationResult.error) {
+    throw new Error(`Failed to load agent authorization status: ${verificationResult.error.message}`);
+  }
+  if (applicationResult.error) {
+    throw new Error(`Failed to load agent application status: ${applicationResult.error.message}`);
   }
 
   return {
     agent: agentRow as DashboardAgent,
-    latestVerificationStatus: (verificationRow?.status as AgentDashboardAccess["latestVerificationStatus"]) ?? null,
+    latestVerificationStatus: (verificationResult.data?.status as AgentDashboardAccess["latestVerificationStatus"]) ?? null,
+    applicationStatus: (applicationResult.data?.status as AgentApplicationStatus | undefined) ?? null,
+    applicantFeedback: applicationResult.data?.applicant_feedback ?? null,
   };
 }
 

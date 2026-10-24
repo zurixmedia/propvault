@@ -6,8 +6,8 @@ import AccountBackdrop from "@/app/components/auth/AccountBackdrop";
 import { getAgentDashboardAccess } from "@/lib/data/agent-dashboard";
 import { createClient } from "@/lib/supabase/server";
 
-export default async function AgentOnboardingPage({ searchParams }: { searchParams: Promise<{ created?: string }> }) {
-  const { created } = await searchParams;
+export default async function AgentOnboardingPage({ searchParams }: { searchParams: Promise<{ submitted?: string }> }) {
+  const { submitted } = await searchParams;
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) redirect("/auth/login?next=%2Fagent%2Fonboarding");
@@ -20,7 +20,22 @@ export default async function AgentOnboardingPage({ searchParams }: { searchPara
     .maybeSingle();
   if (profileError) throw new Error(`Could not load account profile: ${profileError.message}`);
 
-  const status = access?.latestVerificationStatus ?? null;
+  let application = null;
+  if (access) {
+    const { data, error } = await supabase
+      .from("agent_verification_applications")
+      .select("id, full_name, agency_name, jurisdiction, credential_name, credential_number, status, applicant_feedback, submitted_at")
+      .eq("agent_id", access.agent.id)
+      .order("application_number", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new Error(`Could not load agent application: ${error.message}`);
+    application = data;
+  }
+
+  const status = access?.latestVerificationStatus === "VERIFIED"
+    ? "VERIFIED"
+    : application?.status ?? access?.latestVerificationStatus ?? null;
 
   return (
     <main className="relative isolate min-h-[70vh] overflow-hidden px-5 py-12 text-[#0b1f26] sm:px-8 sm:py-16">
@@ -29,40 +44,45 @@ export default async function AgentOnboardingPage({ searchParams }: { searchPara
         <Link href="/account" className="inline-flex min-h-9 items-center text-sm font-semibold text-[#365c49] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">← Your account</Link>
         <p className="mt-7 text-xs font-semibold uppercase tracking-[0.16em] text-[#806316]">Agent onboarding</p>
 
-        {!access ? (
+        {!user.email_confirmed_at ? (
           <>
-            <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#172f35] sm:text-4xl">Start with your profile.</h1>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-[#58676a]">Create an agent profile to begin the listing journey. This does not approve the profile, verify credentials, or unlock listing tools. A Propvault administrator controls verification.</p>
-            <AgentOnboardingForm initialFullName={profile?.full_name ?? ""} />
+            <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#172f35] sm:text-4xl">Confirm your email to continue.</h1>
+            <p role="status" className="mt-4 rounded-xl border border-[#eadfbf] bg-[#fff8e6] px-4 py-3 text-sm leading-6 text-[#665528]">Your account email must be confirmed before an agent application can be submitted. Use the confirmation message sent to your email, then return here.</p>
           </>
         ) : status === "VERIFIED" ? (
           <>
             <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#172f35] sm:text-4xl">Your agent profile is approved.</h1>
             <p className="mt-3 text-sm leading-6 text-[#58676a]">Your verified agent access is available. Continue to the dashboard or start a draft listing.</p>
             <div className="mt-7 flex flex-wrap gap-3">
-              <Link href="/agent/dashboard" className="inline-flex min-h-12 items-center rounded-lg border border-[#d9d4c9] px-5 text-sm font-semibold text-[#365c49] hover:bg-[#faf9f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Open dashboard</Link>
-              <Link href="/agent/listings/new" className="inline-flex min-h-12 items-center rounded-lg bg-[#0b1f26] px-5 text-sm font-semibold text-white hover:bg-[#183b44] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">List a property</Link>
+              <Link href="/agent/dashboard" className="inline-flex min-h-12 items-center rounded-lg border border-[#d9d4c9] px-5 text-sm font-semibold text-[#365c49] hover:bg-[#faf9f5]">Open dashboard</Link>
+              <Link href="/agent/listings/new" className="inline-flex min-h-12 items-center rounded-lg bg-[#0b1f26] px-5 text-sm font-semibold text-white hover:bg-[#183b44]">List a property</Link>
             </div>
           </>
         ) : status === "PENDING" ? (
           <>
-            <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#172f35] sm:text-4xl">Your profile is awaiting verification.</h1>
-            <p role="status" className="mt-4 rounded-xl border border-[#eadfbf] bg-[#fff8e6] px-4 py-3 text-sm leading-6 text-[#665528]">A verification record is marked pending. Listing tools remain locked until an administrator records an approved status.</p>
-            <p className="mt-4 text-sm leading-6 text-[#58676a]">You can browse published properties while you wait. This page will reflect the latest status when refreshed.</p>
-            <Link href="/properties" className="mt-6 inline-flex min-h-11 items-center rounded-lg border border-[#d9d4c9] px-5 text-sm font-semibold text-[#365c49] hover:bg-[#faf9f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Browse properties</Link>
+            <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#172f35] sm:text-4xl">Your application is awaiting review.</h1>
+            {submitted === "1" && <p role="status" className="mt-4 rounded-xl border border-[#c9d9c8] bg-[#f0f6ee] px-4 py-3 text-sm leading-6 text-[#355640]">Your application is recorded and awaiting review.</p>}
+            <p role="status" className="mt-4 rounded-xl border border-[#eadfbf] bg-[#fff8e6] px-4 py-3 text-sm leading-6 text-[#665528]">Your application was submitted on {application?.submitted_at ? new Date(application.submitted_at).toLocaleDateString("en") : "an earlier date"}. Listing tools remain locked until an administrator approves your agent profile.</p>
+            <p className="mt-4 text-sm leading-6 text-[#58676a]">You can browse published properties while you wait. This page displays the status currently recorded for your application.</p>
+            <Link href="/properties" className="mt-6 inline-flex min-h-11 items-center rounded-lg border border-[#d9d4c9] px-5 text-sm font-semibold text-[#365c49]">Browse properties</Link>
+          </>
+        ) : status === "CHANGES_REQUESTED" ? (
+          <>
+            <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#172f35] sm:text-4xl">More information is needed.</h1>
+            <p role="status" className="mt-4 rounded-xl border border-[#eadfbf] bg-[#fff8e6] px-4 py-3 text-sm leading-6 text-[#665528]">{application?.applicant_feedback || "An administrator requested changes to your application."} Update your details and resubmit for review.</p>
+            <AgentOnboardingForm initialFullName={profile?.full_name ?? ""} initialDisplayName={access?.agent.display_name ?? ""} initialApplication={application} />
           </>
         ) : status === "REJECTED" ? (
           <>
-            <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#172f35] sm:text-4xl">Verification was not approved.</h1>
-            <p role="status" className="mt-4 rounded-xl border border-[#f0d5cf] bg-[#fbefec] px-4 py-3 text-sm leading-6 text-[#80413d]">An administrator has recorded a rejected status. The current product has no resubmission workflow; contact your Propvault administrator for next steps.</p>
-            <Link href="/properties" className="mt-6 inline-flex min-h-11 items-center rounded-lg border border-[#d9d4c9] px-5 text-sm font-semibold text-[#365c49] hover:bg-[#faf9f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Browse properties</Link>
+            <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#172f35] sm:text-4xl">Your application was not approved.</h1>
+            <p role="status" className="mt-4 rounded-xl border border-[#f0d5cf] bg-[#fbefec] px-4 py-3 text-sm leading-6 text-[#80413d]">{application?.applicant_feedback || "An administrator recorded a rejection."} Rejected applications cannot be resubmitted through this prototype. Contact Propvault support for next steps.</p>
+            <Link href="/properties" className="mt-6 inline-flex min-h-11 items-center rounded-lg border border-[#d9d4c9] px-5 text-sm font-semibold text-[#365c49]">Browse properties</Link>
           </>
         ) : (
           <>
-            <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#172f35] sm:text-4xl">Your profile is saved; verification is not recorded.</h1>
-            {created === "1" && <p role="status" className="mt-4 rounded-xl border border-[#c9d9c8] bg-[#f0f6ee] px-4 py-3 text-sm leading-6 text-[#355640]">Your agent profile was created. It is not verified yet.</p>}
-            <p className="mt-4 text-sm leading-6 text-[#58676a]">The database has no verification record for this profile. This app does not provide a verification submission or review workflow, so it cannot mark you pending or approved. Contact a Propvault administrator to request review. Listing tools stay unavailable until the administrator records verification.</p>
-            <Link href="/properties" className="mt-6 inline-flex min-h-11 items-center rounded-lg border border-[#d9d4c9] px-5 text-sm font-semibold text-[#365c49] hover:bg-[#faf9f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Browse properties</Link>
+            <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#172f35] sm:text-4xl">Apply for agent verification.</h1>
+            <p className="mt-3 max-w-2xl text-sm leading-6 text-[#58676a]">Your agent profile and application details help an authorized Propvault administrator review your request. Credential information is private to you and reviewers. Providing it does not mean it has been independently verified. Verification does not publish a property.</p>
+            <AgentOnboardingForm initialFullName={profile?.full_name ?? ""} initialDisplayName={access?.agent.display_name ?? ""} initialApplication={application} />
           </>
         )}
       </section>

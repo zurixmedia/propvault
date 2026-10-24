@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import Footer from "@/app/components/layout/Footer";
-import { getAgentDashboardAccess, getAgentDashboardListings } from "@/lib/data/agent-dashboard";
+import { getAgentApplicationDisplayStatus, getAgentDashboardAccess, getAgentDashboardListings } from "@/lib/data/agent-dashboard";
 import { createClient } from "@/lib/supabase/server";
 import { authPathWithNext } from "@/lib/auth/redirects";
 import type { AgentDashboardDisclosure, AgentDashboardProperty } from "@/lib/data/agent-dashboard";
@@ -88,7 +88,7 @@ export default async function AgentDashboardPage({ searchParams }: { searchParam
   const access = await getAgentDashboardAccess(supabase, user.id);
   if (!access || access.latestVerificationStatus !== "VERIFIED") {
     const hasAgentProfile = access !== null;
-    const verificationStatus = access?.latestVerificationStatus ?? null;
+    const verificationStatus = getAgentApplicationDisplayStatus(access);
     return (
       <main className="min-h-[65vh] bg-[#f7f5ef] px-5 py-12 text-[#0b1f26] sm:px-8 sm:py-16">
         <div className="mx-auto max-w-3xl rounded-2xl border border-[#e4dfd5] bg-white px-6 py-12 text-center shadow-[0_8px_24px_rgba(11,31,38,0.04)] sm:px-12">
@@ -98,10 +98,12 @@ export default async function AgentDashboardPage({ searchParams }: { searchParam
             {!hasAgentProfile
               ? "There is no agent profile linked to this account yet. Start onboarding to create one; profile creation does not grant verification or listing access."
               : verificationStatus === "PENDING"
-                ? "An administrator has recorded a pending verification. Listing tools remain unavailable until the status is approved."
+                ? "Your application is awaiting administrator review. Listing tools remain unavailable until the status is approved."
+                : verificationStatus === "CHANGES_REQUESTED"
+                  ? access?.applicantFeedback || "An administrator requested changes to your verification application. Update it in onboarding."
                 : verificationStatus === "REJECTED"
-                  ? "An administrator has recorded a rejected status. This app has no resubmission flow; contact a Propvault administrator for next steps."
-                  : "An agent profile exists, but no verification record is stored. This app has no verification submission flow, so contact a Propvault administrator. Listing tools remain unavailable until approval is recorded."}
+                  ? access?.applicantFeedback || "Your application was rejected. Contact Propvault support for next steps."
+                  : "An agent profile exists, but no verification application is on record. Submit one from onboarding. Listing tools remain unavailable until approval is recorded."}
           </p>
           <div className="mt-7 flex flex-wrap justify-center gap-3">
             {!hasAgentProfile && <Link href="/agent/onboarding" className="inline-flex min-h-11 items-center rounded-lg bg-[#0b1f26] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#183b44] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Start onboarding</Link>}
