@@ -59,6 +59,10 @@ test("submission errors identify missing Stage 7 schema without exposing submitt
   assert.equal(isMissingAgentApplicationSchema("42883"), true);
   assert.equal(isMissingAgentApplicationSchema("23505"), false);
   assert.match(getAgentSubmissionErrorMessage("PGRST202"), /system is not fully installed/);
+  assert.equal(
+    getAgentSubmissionErrorMessage("PGRST205"),
+    "The application system is not fully installed yet. No application was submitted. Please contact Propvault support.",
+  );
   assert.match(getAgentSubmissionErrorMessage("23505"), /pending application may already exist/);
   assert.match(errorMessages, /application system is not fully installed yet/);
   assert.match(action, /application RPC failed[\s\S]*code: submissionError\.code/);
@@ -68,6 +72,24 @@ test("submission errors identify missing Stage 7 schema without exposing submitt
   assert.doesNotMatch(action, /\.from\("agent_profiles"\)\s*\.(insert|update)/);
   assert.doesNotMatch(action, /\.from\("profiles"\)\s*\.update/);
   assert.match(action, /p_display_name: displayName/);
+});
+
+test("application status queries, submission RPC, and review RPCs share the public application table", async () => {
+  const migration = await readFile(migrationUrl, "utf8");
+  const dashboard = await readFile(new URL("../lib/data/agent-dashboard.ts", import.meta.url), "utf8");
+  const onboardingPage = await readFile(new URL("../app/agent/onboarding/page.tsx", import.meta.url), "utf8");
+
+  assert.match(migration, /create table public\.agent_verification_applications\s*\(/i);
+  assert.doesNotMatch(migration, /create table private\.agent_verification_applications\s*\(/i);
+  assert.match(dashboard, /\.from\("agent_verification_applications"\)/);
+  assert.match(onboardingPage, /\.from\("agent_verification_applications"\)/);
+  assert.match(migration, /insert into public\.agent_verification_applications\s*\(/i);
+  assert.match(migration, /from public\.agent_verification_applications/g);
+  assert.match(migration, /update public\.agent_verification_applications/g);
+  assert.match(migration, /alter table public\.agent_verification_applications enable row level security/i);
+  assert.match(migration, /create policy "Agents can view their own verification applications"[\s\S]*private\.is_agent_owner/);
+  assert.match(migration, /create table private\.agent_verification_decisions/);
+  assert.match(migration, /reviewer_notes text/);
 });
 
 test("application states and review transitions keep rejection terminal and changes request resubmittable", async () => {
