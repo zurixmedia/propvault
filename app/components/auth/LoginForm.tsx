@@ -1,10 +1,12 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { authPathWithNext, confirmationCallbackUrl } from "@/lib/auth/redirects";
 import { createClient } from "@/lib/supabase/client";
+import loginBackground from "@/assets/images/background/login_background.png";
 
 function loginErrorMessage(code: string | undefined) {
   switch (code) {
@@ -113,8 +115,17 @@ export default function LoginForm({ nextPath, initialNotice }: { nextPath: strin
   }
 
   return (
-    <main className="min-h-[68vh] bg-[#f7f5ef] px-5 py-12 text-[#0b1f26] sm:px-8 sm:py-16">
-      <section className="mx-auto max-w-xl rounded-2xl border border-[#e4dfd5] bg-white p-6 shadow-[0_12px_32px_rgba(11,31,38,0.05)] sm:p-10">
+    <main className="relative isolate flex min-h-[calc(100svh-5rem)] items-center justify-center overflow-hidden px-5 py-12 text-[#0b1f26] sm:px-8 sm:py-16">
+      <Image
+        src={loginBackground}
+        alt=""
+        fill
+        priority
+        sizes="100vw"
+        className="-z-20 object-cover object-center"
+      />
+      <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-br from-[#0b1f26]/55 via-[#0b1f26]/25 to-[#0b1f26]/45" />
+      <section className="relative z-10 mx-auto w-full max-w-xl rounded-2xl border border-white/70 bg-white/95 p-6 shadow-[0_20px_60px_rgba(11,31,38,0.2)] backdrop-blur-xl sm:p-10">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#806316]">Your Propvault account</p>
         <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#172f35] sm:text-4xl">Welcome back.</h1>
         <p className="mt-3 text-sm leading-6 text-[#58676a]">Sign in to continue where you left off.</p>
