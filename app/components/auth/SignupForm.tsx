@@ -5,6 +5,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { authPathWithNext, confirmationCallbackUrl } from "@/lib/auth/redirects";
 import { createClient } from "@/lib/supabase/client";
+import AccountBackdrop from "@/app/components/auth/AccountBackdrop";
 
 function signupErrorMessage(code: string | undefined) {
   switch (code) {
@@ -119,8 +120,9 @@ export default function SignupForm({ nextPath }: { nextPath: string }) {
   const loginPath = authPathWithNext("/auth/login", nextPath);
 
   return (
-    <main className="min-h-[68vh] bg-[#f7f5ef] px-5 py-12 text-[#0b1f26] sm:px-8 sm:py-16">
-      <section className="mx-auto max-w-xl rounded-2xl border border-[#e4dfd5] bg-white p-6 shadow-[0_12px_32px_rgba(11,31,38,0.05)] sm:p-10">
+    <main className="relative isolate flex min-h-[calc(100svh-5rem)] items-center justify-center overflow-hidden px-5 py-12 text-[#0b1f26] sm:px-8 sm:py-16">
+      <AccountBackdrop />
+      <section className="relative z-10 mx-auto w-full max-w-xl rounded-2xl border border-white/70 bg-white/95 p-6 shadow-[0_20px_60px_rgba(11,31,38,0.2)] backdrop-blur-xl sm:p-10">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#806316]">Create your account</p>
         <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#172f35] sm:text-4xl">A good place to begin.</h1>
         <p className="mt-3 text-sm leading-6 text-[#58676a]">Your account lets you save your details and, if you choose, begin an agent profile. Public property browsing remains open to everyone.</p>

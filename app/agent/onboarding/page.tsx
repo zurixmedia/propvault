@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import Footer from "@/app/components/layout/Footer";
 import AgentOnboardingForm from "@/app/components/agent/AgentOnboardingForm";
+import AccountBackdrop from "@/app/components/auth/AccountBackdrop";
 import { getAgentDashboardAccess } from "@/lib/data/agent-dashboard";
 import { createClient } from "@/lib/supabase/server";
 
@@ -22,8 +23,9 @@ export default async function AgentOnboardingPage({ searchParams }: { searchPara
   const status = access?.latestVerificationStatus ?? null;
 
   return (
-    <main className="min-h-[70vh] bg-[#f7f5ef] px-5 py-12 text-[#0b1f26] sm:px-8 sm:py-16">
-      <section className="mx-auto max-w-3xl rounded-2xl border border-[#e4dfd5] bg-white p-6 shadow-[0_12px_32px_rgba(11,31,38,0.05)] sm:p-10">
+    <main className="relative isolate min-h-[70vh] overflow-hidden px-5 py-12 text-[#0b1f26] sm:px-8 sm:py-16">
+      <AccountBackdrop />
+      <section className="relative z-10 mx-auto max-w-3xl rounded-2xl border border-white/70 bg-white/95 p-6 shadow-[0_20px_60px_rgba(11,31,38,0.2)] backdrop-blur-xl sm:p-10">
         <Link href="/account" className="inline-flex min-h-9 items-center text-sm font-semibold text-[#365c49] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">← Your account</Link>
         <p className="mt-7 text-xs font-semibold uppercase tracking-[0.16em] text-[#806316]">Agent onboarding</p>
 
