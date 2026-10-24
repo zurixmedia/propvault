@@ -24,6 +24,11 @@ export function isValidPropertyMediaPath(
 
 export type ValidatedMediaType = { contentType: string; extension: string };
 
+export const PROPERTY_MEDIA_LIMITS = {
+  image: 8 * 1024 * 1024,
+  document: 15 * 1024 * 1024,
+} as const;
+
 /** Sniffs the supported format signatures. This is not a full decoder/parser. */
 export function detectMediaType(
   kind: "image" | "document",
@@ -43,4 +48,16 @@ export function detectMediaType(
     && new TextDecoder().decode(bytes.slice(0, 4)) === "RIFF"
     && new TextDecoder().decode(bytes.slice(8, 12)) === "WEBP";
   return webp ? { contentType: "image/webp", extension: "webp" } : null;
+}
+
+/** A non-empty browser MIME declaration must agree with the detected bytes. */
+export function isDeclaredMediaTypeCompatible(
+  declaredType: string,
+  detected: ValidatedMediaType,
+): boolean {
+  return !declaredType.trim() || declaredType.trim().toLowerCase() === detected.contentType;
+}
+
+export function isWithinMediaLimit(kind: "image" | "document", size: number): boolean {
+  return Number.isSafeInteger(size) && size > 0 && size <= PROPERTY_MEDIA_LIMITS[kind];
 }

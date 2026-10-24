@@ -3,15 +3,16 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getAgentDashboardAccess } from "@/lib/data/agent-dashboard";
 import { isValidUuid } from "@/lib/data/properties";
 import { createClient } from "@/lib/supabase/server";
+import { createMediaStorageAdminClient } from "@/lib/supabase/media-storage-admin";
 import { readBoundedRequestBody, RequestBodyTooLargeError } from "@/lib/security/bounded-request-body";
-import { detectMediaType, isValidPropertyMediaPath } from "@/lib/security/property-media-path";
+import { reconcileMediaCleanup } from "@/lib/security/media-cleanup";
+import { detectMediaType, isDeclaredMediaTypeCompatible, isValidPropertyMediaPath, isWithinMediaLimit, PROPERTY_MEDIA_LIMITS } from "@/lib/security/property-media-path";
 
 export const runtime = "nodejs";
 
 const IMAGE_BUCKET = "property-images";
 const DOCUMENT_BUCKET = "property-documents";
-const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
-const MAX_DOCUMENT_BYTES = 15 * 1024 * 1024;
+const MAX_MULTIPART_OVERHEAD_BYTES = 256 * 1024;
 
 type MediaKind = "image" | "document";
 
@@ -26,16 +27,6 @@ function isMediaKind(value: string): value is MediaKind {
 function safeFileName(value: string) {
   const normalized = value.normalize("NFKC").replace(/[^a-zA-Z0-9._ -]/g, "").trim();
   return normalized.slice(0, 120) || "property-document.pdf";
-}
-
-async function trackCleanup(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  entry: { property_id: string; agent_id: string; bucket_id: string; storage_path: string; reason: string },
-) {
-  const { error } = await supabase.from("property_media_cleanup_queue").insert(entry);
-  if (error && error.code !== "23505") {
-    console.error("Property media cleanup could not be recorded.", { propertyId: entry.property_id, bucket: entry.bucket_id, path: entry.storage_path, error: error.message });
-  }
 }
 
 async function getAuthorizedListing(propertyId: string, allowCleanup = false) {
@@ -103,15 +94,44 @@ export async function POST(
     if (!cleanup || (cleanup.bucket_id !== IMAGE_BUCKET && cleanup.bucket_id !== DOCUMENT_BUCKET)) return jsonError("Cleanup item not found.", 404);
     if (!isValidPropertyMediaPath(cleanup.bucket_id, cleanup.storage_path, access.agentId, access.property.id)) return jsonError("Cleanup item not found.", 404);
 
-    const { error: removeError } = await access.supabase.storage.from(cleanup.bucket_id).remove([cleanup.storage_path]);
-    if (removeError) return jsonError("Storage cleanup could not be completed. Try again later.", 502);
-    const { error: deleteError } = await access.supabase.from("property_media_cleanup_queue").delete().eq("id", cleanup.id).eq("property_id", access.property.id);
-    if (deleteError) return jsonError("The file was removed, but its recovery marker remains. Retry cleanup.", 502);
-    return NextResponse.json({ success: true });
+    let storageAdmin;
+    try {
+      storageAdmin = createMediaStorageAdminClient();
+    } catch {
+      return jsonError("Server-side storage cleanup is not configured.", 503);
+    }
+    const cleanupResult = await reconcileMediaCleanup({
+      hasMetadata: async () => {
+        const table = cleanup.bucket_id === IMAGE_BUCKET ? "property_images" : "property_documents";
+        const { data, error } = await access.supabase
+          .from(table)
+          .select("id")
+          .eq("property_id", access.property.id)
+          .eq("storage_path", cleanup.storage_path)
+          .maybeSingle();
+        return { exists: Boolean(data), error };
+      },
+      removeObject: async () => {
+        const { error } = await storageAdmin.storage.from(cleanup.bucket_id).remove([cleanup.storage_path]);
+        return { error };
+      },
+      deleteMarker: async () => {
+        const { error } = await access.supabase
+          .from("property_media_cleanup_queue")
+          .delete()
+          .eq("id", cleanup.id)
+          .eq("property_id", access.property.id);
+        return { error };
+      },
+    });
+    if (cleanupResult === "lookup-failed") return jsonError("Could not confirm whether the file is still in use.", 500);
+    if (cleanupResult === "object-remove-failed") return jsonError("Storage cleanup could not be completed. Try again later.", 502);
+    if (cleanupResult === "marker-delete-failed") return jsonError("The cleanup marker could not be cleared. Retry cleanup.", 502);
+    return NextResponse.json({ success: true, objectRemoved: cleanupResult === "object-removed" });
   }
 
   const contentLength = Number(request.headers.get("content-length"));
-  const maximumRequestBytes = (rawKind === "image" ? MAX_IMAGE_BYTES : MAX_DOCUMENT_BYTES) + 256 * 1024;
+  const maximumRequestBytes = PROPERTY_MEDIA_LIMITS[rawKind] + MAX_MULTIPART_OVERHEAD_BYTES;
   if (Number.isFinite(contentLength) && contentLength > maximumRequestBytes) return jsonError("This upload is larger than the allowed file size.", 413);
 
   const contentTypeHeader = request.headers.get("content-type");
@@ -136,55 +156,83 @@ export async function POST(
   const file = form.get("file");
   if (!(file instanceof File) || file.size === 0) return jsonError("Choose a file to upload.", 400);
 
-  if (rawKind === "image" && file.size > MAX_IMAGE_BYTES) return jsonError("Images must be 8 MB or smaller.", 400);
-  if (rawKind === "document" && file.size > MAX_DOCUMENT_BYTES) return jsonError("PDFs must be 15 MB or smaller.", 400);
+  if (!isWithinMediaLimit(rawKind, file.size)) {
+    return jsonError(rawKind === "image" ? "Images must be 8 MB or smaller." : "PDFs must be 15 MB or smaller.", 413);
+  }
   const bytes = new Uint8Array(await file.arrayBuffer());
   const mediaType = detectMediaType(rawKind, bytes);
   if (!mediaType) return jsonError(rawKind === "image" ? "Use a JPEG, PNG, or WebP image." : "Only PDF files are supported.", 400);
+  if (!isDeclaredMediaTypeCompatible(file.type, mediaType)) return jsonError("The file type does not match its contents.", 400);
+
+  const altText = typeof form.get("alt_text") === "string" ? String(form.get("alt_text")).trim().slice(0, 250) : "";
+  const documentType = typeof form.get("document_type") === "string" ? String(form.get("document_type")).trim().slice(0, 100) : "";
+  if (rawKind === "document" && !documentType) return jsonError("Choose a document category.", 400);
+  const documentName = safeFileName(file.name);
+  const visibility = form.get("visibility") === "PUBLIC" ? "PUBLIC" : "PRIVATE";
 
   const bucket = rawKind === "image" ? IMAGE_BUCKET : DOCUMENT_BUCKET;
   const storagePath = `${access.agentId}/${access.property.id}/${randomUUID()}.${mediaType.extension}`;
   if (!isValidPropertyMediaPath(bucket, storagePath, access.agentId, access.property.id)) return jsonError("The file path could not be prepared.", 500);
-  const { error: uploadError } = await access.supabase.storage.from(bucket).upload(storagePath, bytes, {
+  let storageAdmin;
+  try {
+    storageAdmin = createMediaStorageAdminClient();
+  } catch {
+    return jsonError("Server-side media storage is not configured.", 503);
+  }
+
+  // Record the exact path before the privileged write. If the process exits
+  // after upload, recovery can remove the orphan; if metadata exists, recovery
+  // only clears this marker and preserves the referenced object.
+  const { data: cleanupMarker, error: markerError } = await access.supabase
+    .from("property_media_cleanup_queue")
+    .insert({ property_id: access.property.id, agent_id: access.agentId, bucket_id: bucket, storage_path: storagePath, reason: "UPLOAD_IN_PROGRESS" })
+    .select("id")
+    .single();
+  if (markerError || !cleanupMarker) return jsonError("The upload could not be safely prepared. Please try again.", 503);
+
+  const { error: uploadError } = await storageAdmin.storage.from(bucket).upload(storagePath, bytes, {
     contentType: mediaType.contentType,
     upsert: false,
   });
-  if (uploadError) return jsonError("The file could not be stored. Please try again.", 502);
+  if (uploadError) {
+    const { error: removeError } = await storageAdmin.storage.from(bucket).remove([storagePath]);
+    if (!removeError) {
+      await access.supabase.from("property_media_cleanup_queue").delete().eq("id", cleanupMarker.id).eq("property_id", access.property.id);
+    }
+    return jsonError("The file could not be stored. Please try again.", 502);
+  }
 
   if (rawKind === "image") {
-    const altText = typeof form.get("alt_text") === "string" ? String(form.get("alt_text")).trim().slice(0, 250) : "";
-    const { data, error } = await access.supabase
+    const { data, error } = await storageAdmin
       .from("property_images")
       .insert({ property_id: access.property.id, storage_path: storagePath, alt_text: altText || null })
       .select("id, alt_text, display_order, created_at")
       .single();
     if (error || !data) {
-      const { error: cleanupError } = await access.supabase.storage.from(bucket).remove([storagePath]);
-      if (cleanupError) await trackCleanup(access.supabase, { property_id: access.property.id, agent_id: access.agentId, bucket_id: bucket, storage_path: storagePath, reason: "UPLOAD_METADATA_FAILURE" });
+      const { error: cleanupError } = await storageAdmin.storage.from(bucket).remove([storagePath]);
+      if (!cleanupError) {
+        await access.supabase.from("property_media_cleanup_queue").delete().eq("id", cleanupMarker.id).eq("property_id", access.property.id);
+      }
       return jsonError("The image record could not be saved. Please try again.", 502);
     }
+    await access.supabase.from("property_media_cleanup_queue").delete().eq("id", cleanupMarker.id).eq("property_id", access.property.id);
     const { data: signed, error: signError } = await access.supabase.storage.from(bucket).createSignedUrl(storagePath, 300);
     return NextResponse.json({ media: { id: data.id, altText: data.alt_text, displayOrder: data.display_order, createdAt: data.created_at, url: signError ? null : signed?.signedUrl ?? null } }, { status: 201 });
   }
 
-  const documentType = typeof form.get("document_type") === "string" ? String(form.get("document_type")).trim().slice(0, 100) : "";
-  const documentName = safeFileName(file.name);
-  const visibility = form.get("visibility") === "PUBLIC" ? "PUBLIC" : "PRIVATE";
-  if (!documentType) {
-    const { error: cleanupError } = await access.supabase.storage.from(bucket).remove([storagePath]);
-    if (cleanupError) await trackCleanup(access.supabase, { property_id: access.property.id, agent_id: access.agentId, bucket_id: bucket, storage_path: storagePath, reason: "INVALID_DOCUMENT_METADATA" });
-    return jsonError("Choose a document category.", 400);
-  }
-  const { data, error } = await access.supabase
+  const { data, error } = await storageAdmin
     .from("property_documents")
     .insert({ property_id: access.property.id, storage_path: storagePath, document_type: documentType, document_name: documentName, visibility })
     .select("id, document_type, document_name, visibility, created_at")
     .single();
   if (error || !data) {
-    const { error: cleanupError } = await access.supabase.storage.from(bucket).remove([storagePath]);
-    if (cleanupError) await trackCleanup(access.supabase, { property_id: access.property.id, agent_id: access.agentId, bucket_id: bucket, storage_path: storagePath, reason: "UPLOAD_METADATA_FAILURE" });
+    const { error: cleanupError } = await storageAdmin.storage.from(bucket).remove([storagePath]);
+    if (!cleanupError) {
+      await access.supabase.from("property_media_cleanup_queue").delete().eq("id", cleanupMarker.id).eq("property_id", access.property.id);
+    }
     return jsonError("The document record could not be saved. Please try again.", 502);
   }
+  await access.supabase.from("property_media_cleanup_queue").delete().eq("id", cleanupMarker.id).eq("property_id", access.property.id);
   const { data: signed, error: signError } = await access.supabase.storage.from(bucket).createSignedUrl(storagePath, 300);
   return NextResponse.json({ media: { id: data.id, documentType: data.document_type, documentName: data.document_name, visibility: data.visibility, createdAt: data.created_at, url: signError ? null : signed?.signedUrl ?? null } }, { status: 201 });
 }
@@ -227,12 +275,22 @@ export async function DELETE(
     media = data;
   }
   if (!media) return jsonError("File not found.", 404);
+  if (!isValidPropertyMediaPath(bucket, media.storage_path, access.agentId, access.property.id)) {
+    return jsonError("File not found.", 404);
+  }
 
-  const { error: deleteRowError } = rawKind === "image"
-    ? await access.supabase.from("property_images").delete().eq("id", media.id).eq("property_id", access.property.id)
-    : await access.supabase.from("property_documents").delete().eq("id", media.id).eq("property_id", access.property.id);
-  if (deleteRowError) return jsonError("The file record could not be removed.", 500);
-  const { error: deleteObjectError } = await access.supabase.storage.from(bucket).remove([media.storage_path]);
+  let storageAdmin;
+  try {
+    storageAdmin = createMediaStorageAdminClient();
+  } catch {
+    return jsonError("Server-side media storage is not configured.", 503);
+  }
+
+  const { data: deletedRow, error: deleteRowError } = rawKind === "image"
+    ? await storageAdmin.from("property_images").delete().eq("id", media.id).eq("property_id", access.property.id).select("id").maybeSingle()
+    : await storageAdmin.from("property_documents").delete().eq("id", media.id).eq("property_id", access.property.id).select("id").maybeSingle();
+  if (deleteRowError || !deletedRow) return jsonError("The file record could not be removed.", 500);
+  const { error: deleteObjectError } = await storageAdmin.storage.from(bucket).remove([media.storage_path]);
   if (deleteObjectError) {
     // Keep the metadata deleted and the trigger-created cleanup marker intact.
     // Restoring the row here would leave a retry marker that could later delete

@@ -4,9 +4,10 @@
 alter table public.property_documents
   add column if not exists visibility text;
 
--- Normalize a pre-existing column safely and fail if unexpected custom constraints
--- make this repair impossible. Existing/invalid values become PRIVATE.
+-- Validate the existing column without rewriting data or removing constraints.
 do $$
+declare
+  existing_check record;
 begin
   if exists (
     select 1 from information_schema.columns
@@ -17,20 +18,104 @@ begin
   ) then
     raise exception 'property_documents.visibility must be text; reconcile its custom type before applying Stage 6.';
   end if;
+
+  if exists (
+    select 1 from public.property_documents
+    where visibility is null or visibility not in ('PRIVATE', 'PUBLIC')
+  ) then
+    raise exception 'property_documents.visibility contains null or unsupported values; review and explicitly reconcile those rows before applying Stage 6.';
+  end if;
+
+  for existing_check in
+    select conname, pg_get_constraintdef(oid) as definition
+    from pg_constraint
+    where conrelid = 'public.property_documents'::regclass
+      and contype = 'c'
+      and pg_get_constraintdef(oid) ilike '%visibility%'
+  loop
+    raise exception 'Existing property_documents visibility constraint "%" requires manual review before Stage 6: %', existing_check.conname, existing_check.definition;
+  end loop;
 end;
 $$;
 
-alter table public.property_documents alter column visibility drop default;
-alter table public.property_documents drop constraint if exists property_documents_visibility_check;
-alter table public.property_documents drop constraint if exists propvault_property_documents_visibility_check;
-update public.property_documents
-set visibility = 'PRIVATE'
-where visibility is null or visibility not in ('PRIVATE', 'PUBLIC');
 alter table public.property_documents alter column visibility set default 'PRIVATE';
 alter table public.property_documents alter column visibility set not null;
 alter table public.property_documents
   add constraint propvault_property_documents_visibility_check
   check (visibility in ('PRIVATE', 'PUBLIC'));
+
+-- Media metadata writes are performed only by the authenticated server route.
+-- Keep reads available under the existing row policies, but prevent a browser
+-- client from creating paths or deleting records independently of Storage.
+revoke insert, update, delete on table public.property_images from anon, authenticated;
+revoke insert, update, delete on table public.property_documents from anon, authenticated;
+grant select on table public.property_images, public.property_documents to anon, authenticated;
+grant insert, update, delete on table public.property_images, public.property_documents to service_role;
+
+-- Image policies are permissive and combine with OR. Inspect every existing
+-- client-facing policy and stop if one is not a known Stage 2 policy.
+do $$
+declare
+  existing_policy record;
+begin
+  for existing_policy in
+    select policyname, cmd, roles, qual, with_check
+    from pg_policies
+    where schemaname = 'public'
+      and tablename = 'property_images'
+      and roles && array['anon'::name, 'authenticated'::name, 'public'::name]
+  loop
+    if existing_policy.policyname not in (
+      'Anyone can view images for published properties',
+      'Agents can view their own property images',
+      'Agents can add images to their properties',
+      'Agents can update their property images',
+      'Agents can delete their property images'
+    ) then
+      raise exception 'Unrecognized client-facing property_images policy "%"; inspect and reconcile manually.', existing_policy.policyname;
+    end if;
+    if existing_policy.policyname = 'Anyone can view images for published properties'
+      and (existing_policy.cmd <> 'SELECT' or existing_policy.qual is null
+        or existing_policy.qual not ilike '%is_public_property%'
+        or not (existing_policy.roles @> array['anon'::name, 'authenticated'::name] and cardinality(existing_policy.roles) = 2)) then
+      raise exception 'Existing public property_images policy has an unexpected command or role.';
+    end if;
+    if existing_policy.policyname = 'Agents can view their own property images'
+      and (existing_policy.cmd <> 'SELECT' or existing_policy.qual is null
+        or existing_policy.qual not ilike '%is_property_agent%'
+        or not (existing_policy.roles @> array['authenticated'::name] and cardinality(existing_policy.roles) = 1)) then
+      raise exception 'Existing property image owner policy has an unexpected predicate or role.';
+    end if;
+    if existing_policy.policyname = 'Agents can add images to their properties'
+      and (existing_policy.cmd <> 'INSERT' or existing_policy.with_check is null
+        or existing_policy.with_check not ilike '%is_property_agent%'
+        or not (existing_policy.roles @> array['authenticated'::name] and cardinality(existing_policy.roles) = 1)) then
+      raise exception 'Existing property image insert policy has an unexpected command or role.';
+    end if;
+    if existing_policy.policyname = 'Agents can update their property images'
+      and (existing_policy.cmd <> 'UPDATE' or existing_policy.qual is null or existing_policy.with_check is null
+        or existing_policy.qual not ilike '%is_property_agent%' or existing_policy.with_check not ilike '%is_property_agent%'
+        or not (existing_policy.roles @> array['authenticated'::name] and cardinality(existing_policy.roles) = 1)) then
+      raise exception 'Existing property image update policy has an unexpected command or role.';
+    end if;
+    if existing_policy.policyname = 'Agents can delete their property images'
+      and (existing_policy.cmd <> 'DELETE' or existing_policy.qual is null
+        or existing_policy.qual not ilike '%is_property_agent%'
+        or not (existing_policy.roles @> array['authenticated'::name] and cardinality(existing_policy.roles) = 1)) then
+      raise exception 'Existing property image delete policy has an unexpected command or role.';
+    end if;
+  end loop;
+end;
+$$;
+
+drop policy if exists "Agents can add images to their properties" on public.property_images;
+drop policy if exists "Agents can update their property images" on public.property_images;
+drop policy if exists "Agents can delete their property images" on public.property_images;
+drop policy if exists "Agents can view their own property images" on public.property_images;
+create policy "Agents can view their own property images"
+on public.property_images
+for select to authenticated
+using ((select private.is_property_agent(property_id)));
 
 create table if not exists public.property_media_cleanup_queue (
   id uuid primary key default gen_random_uuid(),
@@ -273,17 +358,30 @@ begin
     if existing_policy.policyname not in (
       'Anyone can view document metadata for verified properties',
       'Anyone can view explicitly public documents for verified properties',
-      'Agents can manage property documents'
+      'Agents can manage property documents',
+      'Agents can view their own property documents'
     ) then
       raise exception 'Unrecognized client-facing property_documents policy "%"; inspect and reconcile manually.', existing_policy.policyname;
     end if;
-    if existing_policy.policyname = 'Agents can manage property documents'
-      and (existing_policy.cmd <> 'ALL' or not (existing_policy.roles @> array['authenticated'::name] and cardinality(existing_policy.roles) = 1)) then
+    if existing_policy.policyname in ('Agents can manage property documents', 'Agents can view their own property documents')
+      and (existing_policy.cmd not in ('ALL', 'SELECT') or not (existing_policy.roles @> array['authenticated'::name] and cardinality(existing_policy.roles) = 1)) then
       raise exception 'Existing property_documents owner policy has an unexpected command or role.';
     end if;
-    if existing_policy.policyname <> 'Agents can manage property documents'
+    if existing_policy.policyname in ('Agents can manage property documents', 'Agents can view their own property documents')
+      and (existing_policy.qual is null or existing_policy.qual not ilike '%is_property_agent%') then
+      raise exception 'Existing property_documents owner policy has no owner predicate.';
+    end if;
+    if existing_policy.policyname = 'Anyone can view explicitly public documents for verified properties'
+      and (existing_policy.qual is null or existing_policy.qual not ilike '%visibility%PUBLIC%'
+        or existing_policy.qual not ilike '%is_public_property%'
+        or existing_policy.qual not ilike '%has_verified_disclosure%') then
+      raise exception 'Existing public property_documents policy has an unexpected predicate.';
+    end if;
+    if existing_policy.policyname not in ('Agents can manage property documents', 'Agents can view their own property documents')
       and (existing_policy.cmd <> 'SELECT'
         or existing_policy.qual is null
+        or existing_policy.qual not ilike '%is_public_property%'
+        or existing_policy.qual not ilike '%has_verified_disclosure%'
         or not (existing_policy.roles @> array['anon'::name, 'authenticated'::name] and cardinality(existing_policy.roles) = 2)) then
       raise exception 'Existing property_documents public policy has an unexpected command or expression.';
     end if;
@@ -293,6 +391,11 @@ $$;
 
 drop policy if exists "Anyone can view document metadata for verified properties" on public.property_documents;
 drop policy if exists "Anyone can view explicitly public documents for verified properties" on public.property_documents;
+drop policy if exists "Agents can manage property documents" on public.property_documents;
+create policy "Agents can view their own property documents"
+on public.property_documents
+for select to authenticated
+using ((select private.is_property_agent(property_id)));
 create policy "Anyone can view explicitly public documents for verified properties"
 on public.property_documents
 for select to anon, authenticated
@@ -378,7 +481,9 @@ begin
 end;
 $$;
 
--- Idempotently replace only these exact, inspected application-owned names.
+-- Replace only exact, preflighted application-owned policies. Authenticated
+-- clients intentionally receive no Storage INSERT, UPDATE, or DELETE policy;
+-- the server validates bytes and ownership before privileged Storage writes.
 drop policy if exists "Propvault verified property agents can view their media objects" on storage.objects;
 drop policy if exists "Propvault verified property agents can upload their media objects" on storage.objects;
 drop policy if exists "Propvault verified property agents can remove their media objects" on storage.objects;
@@ -514,3 +619,11 @@ using (
       and (select private.has_verified_disclosure(p.id))
   )
 );
+
+-- Retire the legacy direct-write policies after replacing known policy names.
+-- Keep this after all definitions so the committed policy set contains only
+-- read policies for authenticated users; the server route performs writes.
+drop policy if exists "Propvault agents can upload property images" on storage.objects;
+drop policy if exists "Propvault agents can remove property images" on storage.objects;
+drop policy if exists "Propvault agents can upload property documents" on storage.objects;
+drop policy if exists "Propvault agents can remove property documents" on storage.objects;
