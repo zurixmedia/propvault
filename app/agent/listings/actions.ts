@@ -184,10 +184,10 @@ async function saveRentalDetails(
   return supabase.from("rental_details").delete().eq("property_id", propertyId);
 }
 
-async function getVerifiedAgentContext() {
+async function getVerifiedAgentContext(nextPath: string) {
   const supabase = await createClient();
   const { data: { user }, error } = await supabase.auth.getUser();
-  if (error || !user) redirect(authPathWithNext("/auth/login", "/agent/dashboard"));
+  if (error || !user) redirect(authPathWithNext("/auth/login", nextPath));
 
   const access = await getAgentDashboardAccess(supabase, user.id);
   if (!access || access.latestVerificationStatus !== "VERIFIED") redirect("/agent/dashboard");
@@ -203,7 +203,7 @@ export async function createListingDraftAction(
   const { fields: rentalFields, fieldErrors: rentalErrors } = parseRentalDetails(formData);
   if (!rentalFields) return { message: "Check the highlighted rental details and try again.", fieldErrors: rentalErrors };
 
-  const { supabase, agentId } = await getVerifiedAgentContext();
+  const { supabase, agentId } = await getVerifiedAgentContext("/agent/listings/new");
   const { data: property, error } = await supabase.from("properties").insert({
     ...fields,
     agent_id: agentId,
@@ -244,7 +244,7 @@ export async function updateListingAction(
   const { fields: rentalFields, fieldErrors: rentalErrors } = parseRentalDetails(formData);
   if (!rentalFields) return { message: "Check the highlighted rental details and try again.", fieldErrors: rentalErrors };
 
-  const { supabase, agentId } = await getVerifiedAgentContext();
+  const { supabase, agentId } = await getVerifiedAgentContext(`/agent/listings/${propertyId}/edit`);
   const { data: ownedProperty, error: ownershipError } = await supabase
     .from("properties")
     .select("id, status")
