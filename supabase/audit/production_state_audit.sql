@@ -1,5 +1,5 @@
 -- =============================================================================
--- PROPVault — Production Database State Audit (CORRECTED)
+-- PROPVault — Production Database State Audit (REVISED & HARDENED)
 -- Stage 2: Read-Only Schema & Data Inventory
 -- =============================================================================
 --
@@ -15,23 +15,23 @@
 --   [GROUP A — UNCONDITIONAL CATALOG INSPECTIONS]:
 --     Safe to run in a single batch regardless of what tables exist. Queries
 --     only system catalogs (pg_class, pg_proc, pg_constraint, pg_policies,
---     information_schema, storage.buckets, storage.objects). Will NEVER error
---     on missing application tables.
---     Sections: 1a, 2a-2g, 3a-3b, 4, 5a-5e, 6a-6f, 7a, 7e (Steps 1 & 2),
+--     pg_trigger, information_schema, storage.buckets, storage.objects).
+--     Will NEVER error on missing application tables.
+--     Sections: 1a, 2a-2g, 3a-3b, 4a, 5a-5e, 6a-6f, 7a, 7e (Steps 1 & 2),
 --               8a, 8b, 8d, 8e (Step 1), 8f, 8g (Step 1), 8h, 8i, 9, 10a-10d.
 --
 --   [GROUP B — CONDITIONAL DATA ROW AUDITS]:
 --     Queries data rows directly from application tables. Every query in
 --     Group B is explicitly tagged with the required prerequisite.
 --     ONLY run a Group B query if its corresponding Group A check returned 'EXISTS'.
---     Sections: 1b, 7b, 7c, 7d, 7e (Step 3), 7f, 8c, 8e (Step 2), 8g (Step 2), 11.
+--     Sections: 1b, 7b, 7c, 7d, 7e (Step 3), 7f, 8c, 8e (Step 2), 8g (Step 2), 11a-11e.
 --
 -- =============================================================================
 
 
 -- =============================================================================
 -- SECTION 1 — MIGRATION HISTORY
--- =============================================================================
+-- =============================================================================Z
 -- Important: A missing schema_migrations table does NOT mean zero migrations
 -- have been applied. Supabase projects initialized via UI or early CLI versions
 -- often lack this table even when migrations 0001-0004 are active.
@@ -154,37 +154,42 @@ ORDER BY src_ns.nspname, src_tbl.relname, con.conname, s.i;
 
 
 -- ---------------------------------------------------------------------------
--- 2e. [UNCONDITIONAL] Unique constraints
+-- 2e. [UNCONDITIONAL] Unique constraints (pg_constraint catalog query)
+-- Binds columns strictly through conrelid and conkey array to eliminate
+-- any cross-table constraint collision.
 -- ---------------------------------------------------------------------------
 SELECT
-  tc.table_schema,
-  tc.table_name,
-  tc.constraint_name,
-  string_agg(kcu.column_name, ', ' ORDER BY kcu.ordinal_position) AS columns
-FROM information_schema.table_constraints tc
-JOIN information_schema.key_column_usage  kcu ON kcu.constraint_name = tc.constraint_name
-                                             AND kcu.table_schema    = tc.table_schema
-WHERE tc.constraint_type = 'UNIQUE'
-  AND tc.table_schema IN ('public', 'private')
-GROUP BY tc.table_schema, tc.table_name, tc.constraint_name
-ORDER BY tc.table_schema, tc.table_name;
+  n.nspname                                                         AS table_schema,
+  c.relname                                                         AS table_name,
+  con.conname                                                       AS constraint_name,
+  string_agg(att.attname, ', ' ORDER BY cols.ord)                   AS columns
+FROM pg_constraint con
+JOIN pg_class      c  ON c.oid  = con.conrelid
+JOIN pg_namespace  n  ON n.oid  = con.connamespace
+JOIN LATERAL unnest(con.conkey) WITH ORDINALITY AS cols(attnum, ord) ON true
+JOIN pg_attribute  att ON att.attrelid = con.conrelid AND att.attnum = cols.attnum
+WHERE con.contype = 'u'
+  AND n.nspname IN ('public', 'private')
+GROUP BY n.nspname, c.relname, con.conname
+ORDER BY n.nspname, c.relname, con.conname;
 
 
 -- ---------------------------------------------------------------------------
--- 2f. [UNCONDITIONAL] Check constraints
+-- 2f. [UNCONDITIONAL] Check constraints (pg_constraint catalog query)
+-- Binds check constraints directly to conrelid to guarantee exact table
+-- association without constraint-name collision.
 -- ---------------------------------------------------------------------------
 SELECT
-  tc.table_schema,
-  tc.table_name,
-  tc.constraint_name,
-  cc.check_clause
-FROM information_schema.table_constraints tc
-JOIN information_schema.check_constraints cc
-  ON cc.constraint_name   = tc.constraint_name
- AND cc.constraint_schema = tc.table_schema
-WHERE tc.constraint_type = 'CHECK'
-  AND tc.table_schema IN ('public', 'private')
-ORDER BY tc.table_schema, tc.table_name, tc.constraint_name;
+  n.nspname                     AS table_schema,
+  c.relname                     AS table_name,
+  con.conname                   AS constraint_name,
+  pg_get_constraintdef(con.oid) AS check_clause
+FROM pg_constraint con
+JOIN pg_class      c ON c.oid = con.conrelid
+JOIN pg_namespace  n ON n.oid = con.connamespace
+WHERE con.contype = 'c'
+  AND n.nspname IN ('public', 'private')
+ORDER BY n.nspname, c.relname, con.conname;
 
 
 -- ---------------------------------------------------------------------------
@@ -256,21 +261,31 @@ ORDER BY n.nspname, p.proname;
 -- =============================================================================
 
 -- ---------------------------------------------------------------------------
--- 4a. [UNCONDITIONAL] All triggers in auth, public, and private schemas
+-- 4a. [UNCONDITIONAL] All triggers: table, name, timing, event, and function
+-- Directly links pg_trigger to pg_class and pg_proc to verify the exact
+-- associated function and table.
 -- ---------------------------------------------------------------------------
 SELECT
-  t.trigger_schema,
-  t.event_object_schema,
-  t.event_object_table,
-  t.trigger_name,
-  t.event_manipulation,
-  t.action_timing,
-  t.action_orientation,
-  t.action_statement
-FROM information_schema.triggers t
-WHERE t.event_object_schema IN ('public', 'private', 'auth')
-   OR t.trigger_schema       IN ('public', 'private', 'auth')
-ORDER BY t.event_object_schema, t.event_object_table, t.trigger_name, t.event_manipulation;
+  n.nspname                                         AS event_object_schema,
+  c.relname                                         AS event_object_table,
+  t.tgname                                          AS trigger_name,
+  p_ns.nspname                                      AS function_schema,
+  p.proname                                         AS function_name,
+  CASE t.tgtype & 2 WHEN 2 THEN 'BEFORE' ELSE 'AFTER' END AS action_timing,
+  array_to_string(array[
+    CASE WHEN t.tgtype & 4 = 4 THEN 'INSERT' END,
+    CASE WHEN t.tgtype & 8 = 8 THEN 'DELETE' END,
+    CASE WHEN t.tgtype & 16 = 16 THEN 'UPDATE' END
+  ], ' OR ')                                        AS event_manipulation,
+  CASE t.tgtype & 1 WHEN 1 THEN 'ROW' ELSE 'STATEMENT' END AS action_orientation
+FROM pg_trigger t
+JOIN pg_class     c    ON c.oid    = t.tgrelid
+JOIN pg_namespace n    ON n.oid    = c.relnamespace
+JOIN pg_proc      p    ON p.oid    = t.tgfoid
+JOIN pg_namespace p_ns ON p_ns.oid = p.pronamespace
+WHERE NOT t.tgisinternal
+  AND n.nspname IN ('public', 'private', 'auth')
+ORDER BY n.nspname, c.relname, t.tgname;
 
 
 -- =============================================================================
@@ -279,7 +294,7 @@ ORDER BY t.event_object_schema, t.event_object_table, t.trigger_name, t.event_ma
 
 -- ---------------------------------------------------------------------------
 -- 5a. [UNCONDITIONAL] Row Level Security state from pg_class & pg_namespace
--- Corrected: Inspects relrowsecurity and relforcerowsecurity from pg_class
+-- Inspects relrowsecurity and relforcerowsecurity from pg_class
 -- for both ordinary ('r') and partitioned ('p') tables in public and private.
 -- ---------------------------------------------------------------------------
 SELECT
@@ -412,12 +427,27 @@ ORDER BY policyname;
 
 
 -- ---------------------------------------------------------------------------
--- 6d. [UNCONDITIONAL] Storage object counts and aggregate size per bucket
+-- 6d. [UNCONDITIONAL] Storage object counts & aggregate size (resilient to NULL/malformed)
+-- Protected with numeric regex to prevent syntax casting errors on malformed metadata.
 -- ---------------------------------------------------------------------------
 SELECT
   bucket_id,
   COUNT(*)                        AS total_objects,
-  SUM(metadata->>'size')::bigint  AS total_bytes,
+  SUM(
+    CASE
+      WHEN metadata->>'size' ~ '^[0-9]+$' THEN (metadata->>'size')::bigint
+      ELSE 0
+    END
+  )                               AS total_bytes,
+  COUNT(*) FILTER (
+    WHERE metadata IS NULL
+       OR metadata->>'size' IS NULL
+       OR metadata->>'size' !~ '^[0-9]+$'
+  )                               AS malformed_or_missing_size_count,
+  COUNT(*) FILTER (
+    WHERE metadata IS NULL
+       OR metadata->>'mimetype' IS NULL
+  )                               AS missing_mime_count,
   MIN(created_at)                 AS oldest_object,
   MAX(created_at)                 AS newest_object
 FROM storage.objects
@@ -429,24 +459,36 @@ ORDER BY bucket_id;
 -- ---------------------------------------------------------------------------
 -- 6e. [UNCONDITIONAL] Sample of 50 storage objects with strict 0005 validation
 -- Evaluates path regex and allowed MIME types per bucket independently.
+-- Resilient to missing or non-numeric metadata->>'size'.
 -- ---------------------------------------------------------------------------
 SELECT
   bucket_id,
   name                              AS storage_path,
   metadata->>'mimetype'             AS mime_type,
-  (metadata->>'size')::bigint       AS size_bytes,
+  CASE
+    WHEN metadata->>'size' ~ '^[0-9]+$' THEN (metadata->>'size')::bigint
+    ELSE NULL
+  END                               AS size_bytes,
   created_at,
   CASE
-    WHEN bucket_id = 'property-images' AND name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$'
+    WHEN name IS NOT NULL
+      AND bucket_id = 'property-images'
+      AND name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$'
       THEN 'VALID_PATH'
-    WHEN bucket_id = 'property-documents' AND name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.pdf$'
+    WHEN name IS NOT NULL
+      AND bucket_id = 'property-documents'
+      AND name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.pdf$'
       THEN 'VALID_PATH'
     ELSE 'INVALID_PATH'
   END                               AS path_validation,
   CASE
-    WHEN bucket_id = 'property-images' AND metadata->>'mimetype' IN ('image/jpeg', 'image/png', 'image/webp')
+    WHEN metadata->>'mimetype' IS NOT NULL
+      AND bucket_id = 'property-images'
+      AND metadata->>'mimetype' IN ('image/jpeg', 'image/png', 'image/webp')
       THEN 'VALID_MIME'
-    WHEN bucket_id = 'property-documents' AND metadata->>'mimetype' = 'application/pdf'
+    WHEN metadata->>'mimetype' IS NOT NULL
+      AND bucket_id = 'property-documents'
+      AND metadata->>'mimetype' = 'application/pdf'
       THEN 'VALID_MIME'
     ELSE 'INVALID_MIME'
   END                               AS mime_validation
@@ -458,18 +500,22 @@ LIMIT 50;
 
 -- ---------------------------------------------------------------------------
 -- 6f. [UNCONDITIONAL] Count of storage objects failing migration 0005 checks
+-- Accurately flags NULL paths, NULL metadata, and unsupported MIME types.
 -- ---------------------------------------------------------------------------
 SELECT
   bucket_id,
   COUNT(*) AS total_objects,
   COUNT(*) FILTER (
-    WHERE (bucket_id = 'property-images' AND name !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$')
+    WHERE name IS NULL
+       OR (bucket_id = 'property-images' AND name !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$')
        OR (bucket_id = 'property-documents' AND name !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.pdf$')
-  ) AS invalid_path_count,
+  ) AS invalid_or_null_path_count,
   COUNT(*) FILTER (
-    WHERE (bucket_id = 'property-images' AND metadata->>'mimetype' NOT IN ('image/jpeg', 'image/png', 'image/webp'))
+    WHERE metadata IS NULL
+       OR metadata->>'mimetype' IS NULL
+       OR (bucket_id = 'property-images' AND metadata->>'mimetype' NOT IN ('image/jpeg', 'image/png', 'image/webp'))
        OR (bucket_id = 'property-documents' AND metadata->>'mimetype' <> 'application/pdf')
-  ) AS invalid_mime_count
+  ) AS invalid_or_null_mime_count
 FROM storage.objects
 WHERE bucket_id IN ('property-images', 'property-documents')
 GROUP BY bucket_id
@@ -481,31 +527,53 @@ ORDER BY bucket_id;
 -- =============================================================================
 
 -- ---------------------------------------------------------------------------
--- 7a. [UNCONDITIONAL] Check if property_documents.visibility column exists
+-- 7a. [UNCONDITIONAL] Comprehensive audit of property_documents.visibility
+-- Verifies column existence, type, nullability, default, and the check constraint.
+-- Always returns a row detailing the validation status.
 -- ---------------------------------------------------------------------------
 SELECT
-  column_name,
-  data_type,
-  column_default,
-  is_nullable,
+  'property_documents.visibility' AS target,
   CASE
-    WHEN EXISTS (
+    WHEN NOT EXISTS (
       SELECT 1 FROM information_schema.columns
-      WHERE table_schema = 'public'
-        AND table_name   = 'property_documents'
-        AND column_name  = 'visibility'
-    ) THEN 'EXISTS'
-    ELSE 'MISSING'
-  END AS visibility_column_status
-FROM information_schema.columns
-WHERE table_schema = 'public'
-  AND table_name   = 'property_documents'
-  AND column_name  = 'visibility';
+      WHERE table_schema = 'public' AND table_name = 'property_documents' AND column_name = 'visibility'
+    ) THEN 'MISSING_COLUMN'
+    WHEN NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'property_documents' AND column_name = 'visibility'
+        AND data_type = 'text' AND is_nullable = 'NO' AND column_default = '''PRIVATE''::text'
+    ) THEN 'DIFFERENT_COLUMN_DEFINITION'
+    WHEN NOT EXISTS (
+      SELECT 1 FROM pg_constraint con
+      JOIN pg_class cls ON cls.oid = con.conrelid
+      JOIN pg_namespace ns ON ns.oid = con.connamespace
+      WHERE ns.nspname = 'public' AND cls.relname = 'property_documents'
+        AND con.contype = 'c'
+        AND con.conname = 'propvault_property_documents_visibility_check'
+        AND pg_get_constraintdef(con.oid) ILIKE '%visibility%'
+        AND pg_get_constraintdef(con.oid) ILIKE '%PRIVATE%'
+        AND pg_get_constraintdef(con.oid) ILIKE '%PUBLIC%'
+    ) THEN 'MISSING_OR_DIFFERENT_CHECK_CONSTRAINT'
+    ELSE 'MATCH'
+  END AS status,
+  (SELECT column_default FROM information_schema.columns WHERE table_schema='public' AND table_name='property_documents' AND column_name='visibility') AS current_default,
+  (SELECT is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name='property_documents' AND column_name='visibility') AS current_nullable,
+  (SELECT data_type FROM information_schema.columns WHERE table_schema='public' AND table_name='property_documents' AND column_name='visibility') AS current_type,
+  (
+    SELECT pg_get_constraintdef(con.oid)
+    FROM pg_constraint con
+    JOIN pg_class cls ON cls.oid = con.conrelid
+    JOIN pg_namespace ns ON ns.oid = con.connamespace
+    WHERE ns.nspname = 'public' AND cls.relname = 'property_documents'
+      AND con.contype = 'c'
+      AND pg_get_constraintdef(con.oid) ILIKE '%visibility%'
+    LIMIT 1
+  ) AS current_check_constraint_def;
 
 
 -- ---------------------------------------------------------------------------
 -- 7b. [CONDITIONAL] Value distribution of property_documents.visibility
--- PREREQUISITE: Run ONLY if Section 7a returned 'EXISTS'.
+-- PREREQUISITE: Run ONLY if Section 7a returned status <> 'MISSING_COLUMN'.
 -- If column is MISSING, skipping this query is expected.
 -- ---------------------------------------------------------------------------
 SELECT
@@ -519,27 +587,31 @@ ORDER BY visibility NULLS FIRST;
 -- ---------------------------------------------------------------------------
 -- 7c. [CONDITIONAL] Audit property_images: total, matched, orphans & path validation
 -- PREREQUISITE: Run ONLY if Section 2a confirms public.property_images exists.
--- Corrected: Uses LEFT JOIN to ensure orphaned records (no property) are counted.
+-- Evaluates NULL storage paths and mismatched agent/property paths accurately.
 -- ---------------------------------------------------------------------------
 SELECT
   COUNT(*) AS total_image_records,
   COUNT(*) FILTER (WHERE p.id IS NOT NULL) AS records_with_matching_property,
   COUNT(*) FILTER (WHERE p.id IS NULL)     AS records_without_matching_property, -- ORPHANS
   COUNT(*) FILTER (
-    WHERE pi.storage_path !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$'
-  ) AS invalid_storage_paths,
+    WHERE pi.storage_path IS NULL
+       OR pi.storage_path !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$'
+  ) AS invalid_or_null_storage_paths,
   COUNT(*) FILTER (
     WHERE p.id IS NOT NULL AND p.agent_id IS NULL
   ) AS property_missing_agent,
   COUNT(*) FILTER (
     WHERE p.id IS NOT NULL
       AND (
-        split_part(pi.storage_path, '/', 1) <> p.agent_id::text
+        pi.storage_path IS NULL
+        OR p.agent_id IS NULL
+        OR split_part(pi.storage_path, '/', 1) <> p.agent_id::text
         OR split_part(pi.storage_path, '/', 2) <> pi.property_id::text
       )
   ) AS agent_property_path_mismatches,
   COUNT(*) FILTER (
-    WHERE pi.storage_path ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$'
+    WHERE pi.storage_path IS NOT NULL
+      AND pi.storage_path ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$'
       AND p.id IS NOT NULL
       AND p.agent_id IS NOT NULL
       AND split_part(pi.storage_path, '/', 1) = p.agent_id::text
@@ -552,27 +624,31 @@ LEFT JOIN public.properties p ON p.id = pi.property_id;
 -- ---------------------------------------------------------------------------
 -- 7d. [CONDITIONAL] Audit property_documents: total, matched, orphans & path validation
 -- PREREQUISITE: Run ONLY if Section 2a confirms public.property_documents exists.
--- Corrected: Uses LEFT JOIN to ensure orphaned records (no property) are counted.
+-- Evaluates NULL storage paths and mismatched agent/property paths accurately.
 -- ---------------------------------------------------------------------------
 SELECT
   COUNT(*) AS total_document_records,
   COUNT(*) FILTER (WHERE p.id IS NOT NULL) AS records_with_matching_property,
   COUNT(*) FILTER (WHERE p.id IS NULL)     AS records_without_matching_property, -- ORPHANS
   COUNT(*) FILTER (
-    WHERE pd.storage_path !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.pdf$'
-  ) AS invalid_storage_paths,
+    WHERE pd.storage_path IS NULL
+       OR pd.storage_path !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.pdf$'
+  ) AS invalid_or_null_storage_paths,
   COUNT(*) FILTER (
     WHERE p.id IS NOT NULL AND p.agent_id IS NULL
   ) AS property_missing_agent,
   COUNT(*) FILTER (
     WHERE p.id IS NOT NULL
       AND (
-        split_part(pd.storage_path, '/', 1) <> p.agent_id::text
+        pd.storage_path IS NULL
+        OR p.agent_id IS NULL
+        OR split_part(pd.storage_path, '/', 1) <> p.agent_id::text
         OR split_part(pd.storage_path, '/', 2) <> pd.property_id::text
       )
   ) AS agent_property_path_mismatches,
   COUNT(*) FILTER (
-    WHERE pd.storage_path ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.pdf$'
+    WHERE pd.storage_path IS NOT NULL
+      AND pd.storage_path ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.pdf$'
       AND p.id IS NOT NULL
       AND p.agent_id IS NOT NULL
       AND split_part(pd.storage_path, '/', 1) = p.agent_id::text
@@ -788,7 +864,7 @@ ORDER BY expected_function;
 -- =============================================================================
 -- [UNCONDITIONAL] Evaluates every object expected from migrations 0001–0007.
 -- Distinguishes:
---   - 'MATCH'         : Existence and critical definition/configuration confirmed.
+--   - 'MATCH'         : Existence and full expected definition/configuration confirmed.
 --   - 'DIFFERENT'     : Object exists but configuration or security definition differs.
 --   - 'MISSING'       : Object is completely absent.
 --   - 'NOT VERIFIABLE': Object existence confirmed, but full definition/columns
@@ -913,23 +989,40 @@ SELECT
     )
     WHEN expected.expected_object = 'trigger.on_auth_user_created' THEN (
       SELECT CASE
+        WHEN NOT EXISTS (
+          SELECT 1 FROM pg_trigger t
+          JOIN pg_class c ON c.oid = t.tgrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'auth' AND c.relname = 'users' AND t.tgname = 'on_auth_user_created'
+        ) THEN 'MISSING'
         WHEN EXISTS (
-          SELECT 1 FROM information_schema.triggers
-          WHERE trigger_name='on_auth_user_created' AND event_object_schema='auth' AND event_object_table='users'
+          SELECT 1 FROM pg_trigger t
+          JOIN pg_class c ON c.oid = t.tgrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          JOIN pg_proc p ON p.oid = t.tgfoid
+          JOIN pg_namespace p_ns ON p_ns.oid = p.pronamespace
+          WHERE n.nspname = 'auth' AND c.relname = 'users' AND t.tgname = 'on_auth_user_created'
+            AND p_ns.nspname = 'public' AND p.proname = 'handle_new_user'
         ) THEN 'MATCH'
-        ELSE 'MISSING'
+        ELSE 'DIFFERENT' -- Trigger exists but executes an unexpected procedure
       END
     )
 
-    -- 0005: property_documents.visibility (checks type, default, not-null, check constraint)
+    -- 0005: property_documents.visibility (checks column, default, nullability, and check constraint)
     WHEN expected.expected_object = 'property_documents.visibility' THEN (
       SELECT CASE
         WHEN NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='property_documents' AND column_name='visibility') THEN 'MISSING'
         WHEN EXISTS (
           SELECT 1 FROM information_schema.columns c
-          JOIN information_schema.check_constraints cc ON cc.constraint_schema='public' AND cc.constraint_name='propvault_property_documents_visibility_check'
+          JOIN pg_class cls ON cls.relname = c.table_name
+          JOIN pg_namespace ns ON ns.oid = cls.relnamespace AND ns.nspname = c.table_schema
+          JOIN pg_constraint con ON con.conrelid = cls.oid AND con.contype = 'c'
           WHERE c.table_schema='public' AND c.table_name='property_documents' AND c.column_name='visibility'
             AND c.data_type='text' AND c.is_nullable='NO' AND c.column_default = '''PRIVATE''::text'
+            AND con.conname = 'propvault_property_documents_visibility_check'
+            AND pg_get_constraintdef(con.oid) ILIKE '%visibility%'
+            AND pg_get_constraintdef(con.oid) ILIKE '%PRIVATE%'
+            AND pg_get_constraintdef(con.oid) ILIKE '%PUBLIC%'
         ) THEN 'MATCH'
         ELSE 'DIFFERENT' -- Column exists, but constraint, default, or nullability is not reconciled
       END
@@ -988,38 +1081,142 @@ SELECT
       END
     )
 
-    -- 0005: Triggers
-    WHEN expected.expected_object IN (
-      'trigger.propvault_validate_property_image_storage_path',
-      'trigger.propvault_validate_property_document_storage_path',
-      'trigger.propvault_enqueue_deleted_property_image',
-      'trigger.propvault_enqueue_deleted_property_document'
-    ) THEN (
+    -- 0005: Triggers (verifies table, trigger name, AND associated trigger function)
+    WHEN expected.expected_object = 'trigger.propvault_validate_property_image_storage_path' THEN (
       SELECT CASE
-        WHEN EXISTS (SELECT 1 FROM information_schema.triggers WHERE trigger_name = split_part(expected.expected_object, '.', 2)) THEN 'MATCH'
-        ELSE 'MISSING'
+        WHEN NOT EXISTS (
+          SELECT 1 FROM pg_trigger t
+          JOIN pg_class c ON c.oid = t.tgrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'public' AND c.relname = 'property_images' AND t.tgname = 'propvault_validate_property_image_storage_path'
+        ) THEN 'MISSING'
+        WHEN EXISTS (
+          SELECT 1 FROM pg_trigger t
+          JOIN pg_class c ON c.oid = t.tgrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          JOIN pg_proc p ON p.oid = t.tgfoid
+          JOIN pg_namespace p_ns ON p_ns.oid = p.pronamespace
+          WHERE n.nspname = 'public' AND c.relname = 'property_images' AND t.tgname = 'propvault_validate_property_image_storage_path'
+            AND p_ns.nspname = 'private' AND p.proname = 'validate_property_image_storage_path'
+        ) THEN 'MATCH'
+        ELSE 'DIFFERENT'
+      END
+    )
+    WHEN expected.expected_object = 'trigger.propvault_validate_property_document_storage_path' THEN (
+      SELECT CASE
+        WHEN NOT EXISTS (
+          SELECT 1 FROM pg_trigger t
+          JOIN pg_class c ON c.oid = t.tgrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'public' AND c.relname = 'property_documents' AND t.tgname = 'propvault_validate_property_document_storage_path'
+        ) THEN 'MISSING'
+        WHEN EXISTS (
+          SELECT 1 FROM pg_trigger t
+          JOIN pg_class c ON c.oid = t.tgrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          JOIN pg_proc p ON p.oid = t.tgfoid
+          JOIN pg_namespace p_ns ON p_ns.oid = p.pronamespace
+          WHERE n.nspname = 'public' AND c.relname = 'property_documents' AND t.tgname = 'propvault_validate_property_document_storage_path'
+            AND p_ns.nspname = 'private' AND p.proname = 'validate_property_document_storage_path'
+        ) THEN 'MATCH'
+        ELSE 'DIFFERENT'
+      END
+    )
+    WHEN expected.expected_object = 'trigger.propvault_enqueue_deleted_property_image' THEN (
+      SELECT CASE
+        WHEN NOT EXISTS (
+          SELECT 1 FROM pg_trigger t
+          JOIN pg_class c ON c.oid = t.tgrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'public' AND c.relname = 'property_images' AND t.tgname = 'propvault_enqueue_deleted_property_image'
+        ) THEN 'MISSING'
+        WHEN EXISTS (
+          SELECT 1 FROM pg_trigger t
+          JOIN pg_class c ON c.oid = t.tgrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          JOIN pg_proc p ON p.oid = t.tgfoid
+          JOIN pg_namespace p_ns ON p_ns.oid = p.pronamespace
+          WHERE n.nspname = 'public' AND c.relname = 'property_images' AND t.tgname = 'propvault_enqueue_deleted_property_image'
+            AND p_ns.nspname = 'private' AND p.proname = 'enqueue_deleted_property_media'
+        ) THEN 'MATCH'
+        ELSE 'DIFFERENT'
+      END
+    )
+    WHEN expected.expected_object = 'trigger.propvault_enqueue_deleted_property_document' THEN (
+      SELECT CASE
+        WHEN NOT EXISTS (
+          SELECT 1 FROM pg_trigger t
+          JOIN pg_class c ON c.oid = t.tgrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'public' AND c.relname = 'property_documents' AND t.tgname = 'propvault_enqueue_deleted_property_document'
+        ) THEN 'MISSING'
+        WHEN EXISTS (
+          SELECT 1 FROM pg_trigger t
+          JOIN pg_class c ON c.oid = t.tgrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          JOIN pg_proc p ON p.oid = t.tgfoid
+          JOIN pg_namespace p_ns ON p_ns.oid = p.pronamespace
+          WHERE n.nspname = 'public' AND c.relname = 'property_documents' AND t.tgname = 'propvault_enqueue_deleted_property_document'
+            AND p_ns.nspname = 'private' AND p.proname = 'enqueue_deleted_property_media'
+        ) THEN 'MATCH'
+        ELSE 'DIFFERENT'
       END
     )
 
-    -- 0006: Verified-agent property write policies (validates is_verified_agent predicate)
-    WHEN expected.expected_object IN (
-      'policy.properties.Agents can create draft properties (verified)',
-      'policy.properties.Agents can update their own properties (verified)',
-      'policy.properties.Agents can delete non-published properties (verified)'
-    ) THEN (
+    -- 0006: Exact verified-agent property write policies from 0006_verified_agent_property_writes.sql
+    WHEN expected.expected_object = 'policy.properties.Agents can create draft properties' THEN (
       SELECT CASE
         WHEN NOT EXISTS (
           SELECT 1 FROM pg_policies
-          WHERE schemaname='public' AND tablename='properties'
-            AND policyname = split_part(split_part(expected.expected_object, '.', 3), ' (', 1)
+          WHERE schemaname='public' AND tablename='properties' AND policyname='Agents can create draft properties'
         ) THEN 'MISSING'
         WHEN EXISTS (
           SELECT 1 FROM pg_policies
-          WHERE schemaname='public' AND tablename='properties'
-            AND policyname = split_part(split_part(expected.expected_object, '.', 3), ' (', 1)
-            AND (coalesce(qual,'') || ' ' || coalesce(with_check,'')) ILIKE '%is_verified_agent%'
+          WHERE schemaname='public' AND tablename='properties' AND policyname='Agents can create draft properties'
+            AND cmd = 'INSERT'
+            AND roles = ARRAY['authenticated'::name]
+            AND with_check ILIKE '%is_verified_agent%'
+            AND with_check ILIKE '%is_agent_owner%'
+            AND with_check ILIKE '%status%DRAFT%'
         ) THEN 'MATCH'
-        ELSE 'DIFFERENT' -- Policy exists, but is unverified (permissive 0003 version)
+        ELSE 'DIFFERENT' -- Exists, but lacks verified agent gate or matching expressions
+      END
+    )
+    WHEN expected.expected_object = 'policy.properties.Agents can update their own properties' THEN (
+      SELECT CASE
+        WHEN NOT EXISTS (
+          SELECT 1 FROM pg_policies
+          WHERE schemaname='public' AND tablename='properties' AND policyname='Agents can update their own properties'
+        ) THEN 'MISSING'
+        WHEN EXISTS (
+          SELECT 1 FROM pg_policies
+          WHERE schemaname='public' AND tablename='properties' AND policyname='Agents can update their own properties'
+            AND cmd = 'UPDATE'
+            AND roles = ARRAY['authenticated'::name]
+            AND qual ILIKE '%is_property_agent%'
+            AND qual ILIKE '%is_verified_agent%'
+            AND with_check ILIKE '%is_agent_owner%'
+            AND with_check ILIKE '%is_verified_agent%'
+        ) THEN 'MATCH'
+        ELSE 'DIFFERENT'
+      END
+    )
+    WHEN expected.expected_object = 'policy.properties.Agents can delete non-published properties' THEN (
+      SELECT CASE
+        WHEN NOT EXISTS (
+          SELECT 1 FROM pg_policies
+          WHERE schemaname='public' AND tablename='properties' AND policyname='Agents can delete non-published properties'
+        ) THEN 'MISSING'
+        WHEN EXISTS (
+          SELECT 1 FROM pg_policies
+          WHERE schemaname='public' AND tablename='properties' AND policyname='Agents can delete non-published properties'
+            AND cmd = 'DELETE'
+            AND roles = ARRAY['authenticated'::name]
+            AND qual ILIKE '%is_property_agent%'
+            AND qual ILIKE '%is_verified_agent%'
+            AND qual ILIKE '%PUBLISHED%'
+        ) THEN 'MATCH'
+        ELSE 'DIFFERENT'
       END
     )
 
@@ -1058,11 +1255,25 @@ SELECT
       END
     )
 
-    -- 0007: Trigger
+    -- 0007: Trigger (verifies table, trigger name, AND associated trigger function)
     WHEN expected.expected_object = 'trigger.prevent_decision_mutation' THEN (
       SELECT CASE
-        WHEN EXISTS (SELECT 1 FROM information_schema.triggers WHERE trigger_name='prevent_decision_mutation') THEN 'MATCH'
-        ELSE 'MISSING'
+        WHEN NOT EXISTS (
+          SELECT 1 FROM pg_trigger t
+          JOIN pg_class c ON c.oid = t.tgrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'private' AND c.relname = 'agent_verification_decisions' AND t.tgname = 'prevent_decision_mutation'
+        ) THEN 'MISSING'
+        WHEN EXISTS (
+          SELECT 1 FROM pg_trigger t
+          JOIN pg_class c ON c.oid = t.tgrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          JOIN pg_proc p ON p.oid = t.tgfoid
+          JOIN pg_namespace p_ns ON p_ns.oid = p.pronamespace
+          WHERE n.nspname = 'private' AND c.relname = 'agent_verification_decisions' AND t.tgname = 'prevent_decision_mutation'
+            AND p_ns.nspname = 'private' AND p.proname = 'prevent_agent_verification_decision_mutation'
+        ) THEN 'MATCH'
+        ELSE 'DIFFERENT'
       END
     )
 
@@ -1101,7 +1312,7 @@ FROM (VALUES
   ('0003', 'private.can_publish_property',             'FUNCTION',       'Verifies SECURITY DEFINER and search_path='''''),
   -- 0004
   ('0004', 'public.handle_new_user',                   'FUNCTION',       'Verifies SECURITY DEFINER and search_path='''''),
-  ('0004', 'trigger.on_auth_user_created',             'TRIGGER',        'Verifies trigger on auth.users'),
+  ('0004', 'trigger.on_auth_user_created',             'TRIGGER',        'Verifies trigger on auth.users pointing to public.handle_new_user'),
   -- 0005
   ('0005', 'property_documents.visibility',            'COLUMN',         'Verifies text type, NOT NULL, DEFAULT ''PRIVATE'', and check constraint'),
   ('0005', 'public.property_media_cleanup_queue',      'TABLE',          'Table existence verified; column details audited in Section 2b'),
@@ -1110,14 +1321,14 @@ FROM (VALUES
   ('0005', 'private.validate_property_image_storage_path',   'FUNCTION', 'Verifies trigger function and search_path='''''),
   ('0005', 'private.validate_property_document_storage_path','FUNCTION', 'Verifies trigger function and search_path='''''),
   ('0005', 'private.enqueue_deleted_property_media',         'FUNCTION', 'Verifies SECURITY DEFINER trigger function and search_path='''''),
-  ('0005', 'trigger.propvault_validate_property_image_storage_path',    'TRIGGER', 'Verifies trigger on public.property_images'),
-  ('0005', 'trigger.propvault_validate_property_document_storage_path', 'TRIGGER', 'Verifies trigger on public.property_documents'),
-  ('0005', 'trigger.propvault_enqueue_deleted_property_image',          'TRIGGER', 'Verifies trigger on public.property_images'),
-  ('0005', 'trigger.propvault_enqueue_deleted_property_document',       'TRIGGER', 'Verifies trigger on public.property_documents'),
+  ('0005', 'trigger.propvault_validate_property_image_storage_path',    'TRIGGER', 'Verifies trigger on public.property_images pointing to validate_property_image_storage_path'),
+  ('0005', 'trigger.propvault_validate_property_document_storage_path', 'TRIGGER', 'Verifies trigger on public.property_documents pointing to validate_property_document_storage_path'),
+  ('0005', 'trigger.propvault_enqueue_deleted_property_image',          'TRIGGER', 'Verifies trigger on public.property_images pointing to enqueue_deleted_property_media'),
+  ('0005', 'trigger.propvault_enqueue_deleted_property_document',       'TRIGGER', 'Verifies trigger on public.property_documents pointing to enqueue_deleted_property_media'),
   -- 0006
-  ('0006', 'policy.properties.Agents can create draft properties (verified)',          'RLS POLICY', 'Verifies policy requires is_verified_agent'),
-  ('0006', 'policy.properties.Agents can update their own properties (verified)',      'RLS POLICY', 'Verifies policy requires is_verified_agent'),
-  ('0006', 'policy.properties.Agents can delete non-published properties (verified)', 'RLS POLICY', 'Verifies policy requires is_verified_agent'),
+  ('0006', 'policy.properties.Agents can create draft properties',          'RLS POLICY', 'Verifies INSERT, authenticated role, and is_verified_agent gate from 0006'),
+  ('0006', 'policy.properties.Agents can update their own properties',      'RLS POLICY', 'Verifies UPDATE, authenticated role, and is_verified_agent gate from 0006'),
+  ('0006', 'policy.properties.Agents can delete non-published properties', 'RLS POLICY', 'Verifies DELETE, authenticated role, and is_verified_agent gate from 0006'),
   -- 0007
   ('0007', 'public.agent_verification_applications',   'TABLE',          'Table existence verified; column details audited in Section 2b'),
   ('0007', 'private.propvault_admin_memberships',      'TABLE',          'Table existence verified; column details audited in Section 2b'),
@@ -1129,7 +1340,7 @@ FROM (VALUES
   ('0007', 'rpc.is_current_user_propvault_admin',      'FUNCTION',       'Verifies public RPC, SECURITY DEFINER, and search_path='''''),
   ('0007', 'private.is_propvault_admin',               'FUNCTION',       'Verifies SECURITY DEFINER and search_path='''''),
   ('0007', 'private.prevent_agent_verification_decision_mutation', 'FUNCTION', 'Verifies trigger function and search_path='''''),
-  ('0007', 'trigger.prevent_decision_mutation',        'TRIGGER',        'Verifies trigger on private.agent_verification_decisions')
+  ('0007', 'trigger.prevent_decision_mutation',        'TRIGGER',        'Verifies trigger on private.agent_verification_decisions pointing to prevent_agent_verification_decision_mutation')
 ) AS expected(migration, expected_object, object_type, audit_detail)
 ORDER BY expected.migration, expected.object_type, expected.expected_object;
 
