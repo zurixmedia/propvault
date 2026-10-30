@@ -1,11 +1,12 @@
 -- =============================================================================
--- PROPVault — Production Database State Audit (REVISED & HARDENED)
+-- PROPVault — Production Database State Audit
 -- Stage 2: Read-Only Schema & Data Inventory
 -- =============================================================================
 --
 -- TARGET:  Supabase project "Propvault" (production only; NEVER "propvault-dev")
 -- SAFETY:  READ-ONLY. Contains ZERO write operations.
---          No CREATE, ALTER, DROP, TRUNCATE, INSERT, UPDATE, or DELETE.
+--          No CREATE, ALTER, DROP, TRUNCATE, INSERT, UPDATE, DELETE,
+--          GRANT, REVOKE, CALL, or administrative commands.
 -- PURPOSE: Retrieve the current production database state and compare it
 --          against migrations 0001 through 0007 before planning remediation.
 --
@@ -31,10 +32,10 @@
 
 -- =============================================================================
 -- SECTION 1 — MIGRATION HISTORY
--- =============================================================================Z
--- Important: A missing schema_migrations table does NOT mean zero migrations
--- have been applied. Supabase projects initialized via UI or early CLI versions
--- often lack this table even when migrations 0001-0004 are active.
+-- =============================================================================
+-- Note: A missing schema_migrations table does NOT imply zero migrations have
+-- been applied. Supabase projects initialized via dashboard or early CLI tools
+-- frequently lack this table even when migrations 0001-0004 are active.
 -- =============================================================================
 
 -- 1a. [UNCONDITIONAL] Check if the Supabase migration history table exists
@@ -53,7 +54,7 @@ SELECT
 
 -- 1b. [CONDITIONAL] Retrieve recorded migration versions
 -- PREREQUISITE: Run ONLY if Section 1a returns 'EXISTS'.
--- If Section 1a returned 'MISSING', DO NOT EXECUTE (will throw relation not found).
+-- If Section 1a returned 'MISSING', DO NOT EXECUTE (will fail with undefined table error).
 SELECT
   version,
   name,
@@ -203,10 +204,9 @@ SELECT
 FROM pg_indexes
 WHERE schemaname IN ('public', 'private')
   AND indexname NOT IN (
-    SELECT constraint_name
-    FROM information_schema.table_constraints
-    WHERE constraint_type IN ('PRIMARY KEY', 'UNIQUE')
-      AND table_schema IN ('public', 'private')
+    SELECT conname
+    FROM pg_constraint
+    WHERE contype IN ('p', 'u')
   )
 ORDER BY schemaname, tablename, indexname;
 
@@ -528,12 +528,16 @@ ORDER BY bucket_id;
 
 -- ---------------------------------------------------------------------------
 -- 7a. [UNCONDITIONAL] Comprehensive audit of property_documents.visibility
--- Verifies column existence, type, nullability, default, and the check constraint.
--- Always returns a row detailing the validation status.
+-- Always returns exactly one diagnostic row even if table or column is absent.
+-- Evaluates column existence, type, nullability, default, and check constraint.
 -- ---------------------------------------------------------------------------
 SELECT
   'property_documents.visibility' AS target,
   CASE
+    WHEN NOT EXISTS (
+      SELECT 1 FROM information_schema.tables
+      WHERE table_schema = 'public' AND table_name = 'property_documents'
+    ) THEN 'MISSING_TABLE'
     WHEN NOT EXISTS (
       SELECT 1 FROM information_schema.columns
       WHERE table_schema = 'public' AND table_name = 'property_documents' AND column_name = 'visibility'
@@ -566,15 +570,15 @@ SELECT
     JOIN pg_namespace ns ON ns.oid = con.connamespace
     WHERE ns.nspname = 'public' AND cls.relname = 'property_documents'
       AND con.contype = 'c'
-      AND pg_get_constraintdef(con.oid) ILIKE '%visibility%'
+      AND con.conname = 'propvault_property_documents_visibility_check'
     LIMIT 1
   ) AS current_check_constraint_def;
 
 
 -- ---------------------------------------------------------------------------
 -- 7b. [CONDITIONAL] Value distribution of property_documents.visibility
--- PREREQUISITE: Run ONLY if Section 7a returned status <> 'MISSING_COLUMN'.
--- If column is MISSING, skipping this query is expected.
+-- PREREQUISITE: Run ONLY if Section 7a returned status NOT IN ('MISSING_TABLE', 'MISSING_COLUMN').
+-- If table or column is MISSING, skipping this query is expected.
 -- ---------------------------------------------------------------------------
 SELECT
   visibility,
@@ -587,7 +591,7 @@ ORDER BY visibility NULLS FIRST;
 -- ---------------------------------------------------------------------------
 -- 7c. [CONDITIONAL] Audit property_images: total, matched, orphans & path validation
 -- PREREQUISITE: Run ONLY if Section 2a confirms public.property_images exists.
--- Evaluates NULL storage paths and mismatched agent/property paths accurately.
+-- Accurately accounts for orphaned records, missing agents, and NULL storage paths.
 -- ---------------------------------------------------------------------------
 SELECT
   COUNT(*) AS total_image_records,
@@ -624,7 +628,7 @@ LEFT JOIN public.properties p ON p.id = pi.property_id;
 -- ---------------------------------------------------------------------------
 -- 7d. [CONDITIONAL] Audit property_documents: total, matched, orphans & path validation
 -- PREREQUISITE: Run ONLY if Section 2a confirms public.property_documents exists.
--- Evaluates NULL storage paths and mismatched agent/property paths accurately.
+-- Accurately accounts for orphaned records, missing agents, and NULL storage paths.
 -- ---------------------------------------------------------------------------
 SELECT
   COUNT(*) AS total_document_records,
@@ -863,12 +867,13 @@ ORDER BY expected_function;
 -- SECTION 9 — COMPREHENSIVE MIGRATION STATE & VERIFICATION SUMMARY
 -- =============================================================================
 -- [UNCONDITIONAL] Evaluates every object expected from migrations 0001–0007.
--- Distinguishes:
---   - 'MATCH'         : Existence and full expected definition/configuration confirmed.
---   - 'DIFFERENT'     : Object exists but configuration or security definition differs.
+-- Strict status definitions:
+--   - 'MATCH'         : All specifically checked properties have been verified.
+--   - 'DIFFERENT'     : Object exists, but a specifically checked property differs.
 --   - 'MISSING'       : Object is completely absent.
---   - 'NOT VERIFIABLE': Object existence confirmed, but full definition/columns
---                       must be verified via dedicated Section 2/3 queries.
+--   - 'NOT VERIFIABLE': Object existence is confirmed, but full definition equivalence
+--                       (e.g. all table columns or complete function-body SQL)
+--                       is not verified within this query and is audited elsewhere.
 -- =============================================================================
 
 SELECT
@@ -876,7 +881,7 @@ SELECT
   expected.expected_object,
   expected.object_type,
   CASE
-    -- 0001: Enum values check
+    -- 0001: Enum values check (ordered label comparison)
     WHEN expected.expected_object = 'listing_type' THEN (
       SELECT CASE
         WHEN NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'listing_type') THEN 'MISSING'
@@ -918,7 +923,7 @@ SELECT
       END
     )
 
-    -- 0001: Tables (existence verified; full definition audited via Section 2b)
+    -- 0001: Tables (existence verified; full column/constraint inventory audited in Section 2)
     WHEN expected.expected_object IN (
       'public.profiles', 'public.agent_profiles', 'public.agent_verifications',
       'public.properties', 'public.property_images', 'public.property_disclosures',
@@ -927,13 +932,19 @@ SELECT
     ) THEN (
       SELECT CASE
         WHEN to_regclass(expected.expected_object) IS NULL THEN 'MISSING'
-        ELSE 'NOT VERIFIABLE' -- Table exists, but full column inventory is in Section 2b
+        ELSE 'NOT VERIFIABLE'
       END
     )
 
-    -- 0002: Columns
+    -- 0002: Columns (existence and exact text data type)
     WHEN expected.expected_object IN ('agent_profiles.display_name', 'agent_profiles.avatar_url') THEN (
       SELECT CASE
+        WHEN NOT EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'public'
+            AND table_name   = 'agent_profiles'
+            AND column_name  = split_part(expected.expected_object, '.', 2)
+        ) THEN 'MISSING'
         WHEN EXISTS (
           SELECT 1 FROM information_schema.columns
           WHERE table_schema = 'public'
@@ -941,52 +952,60 @@ SELECT
             AND column_name  = split_part(expected.expected_object, '.', 2)
             AND data_type    = 'text'
         ) THEN 'MATCH'
-        WHEN EXISTS (
-          SELECT 1 FROM information_schema.columns
-          WHERE table_schema = 'public'
-            AND table_name   = 'agent_profiles'
-            AND column_name  = split_part(expected.expected_object, '.', 2)
-        ) THEN 'DIFFERENT'
+        ELSE 'DIFFERENT'
+      END
+    )
+
+    -- 0003: Schema existence
+    WHEN expected.expected_object = 'private schema' THEN (
+      SELECT CASE
+        WHEN EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = 'private') THEN 'MATCH'
         ELSE 'MISSING'
       END
     )
 
-    -- 0003: Schema
-    WHEN expected.expected_object = 'private schema' THEN (
-      SELECT CASE WHEN EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = 'private') THEN 'MATCH' ELSE 'MISSING' END
-    )
-
-    -- 0003: Functions (Checks existence AND security definer AND empty search path)
+    -- 0003: Functions (existence, SECURITY DEFINER, search_path=''; function body audited in Section 3b)
     WHEN expected.expected_object IN (
       'private.is_agent_owner', 'private.is_property_agent', 'private.is_verified_agent',
       'private.is_public_property', 'private.has_verified_disclosure', 'private.can_publish_property'
     ) THEN (
       SELECT CASE
-        WHEN NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='private' AND p.proname=split_part(expected.expected_object, '.', 2))
-          THEN 'MISSING'
-        WHEN EXISTS (
-          SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-          WHERE n.nspname='private' AND p.proname=split_part(expected.expected_object, '.', 2)
+        WHEN NOT EXISTS (
+          SELECT 1 FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'private' AND p.proname = split_part(expected.expected_object, '.', 2)
+        ) THEN 'MISSING'
+        WHEN NOT EXISTS (
+          SELECT 1 FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'private' AND p.proname = split_part(expected.expected_object, '.', 2)
             AND p.prosecdef = true
             AND p.proconfig @> ARRAY['search_path=']::text[]
-        ) THEN 'MATCH'
-        ELSE 'DIFFERENT' -- Function exists but lacks SECURITY DEFINER or empty search_path
+        ) THEN 'DIFFERENT'
+        ELSE 'NOT VERIFIABLE'
       END
     )
 
-    -- 0004: handle_new_user function and auth trigger
+    -- 0004: handle_new_user function (SECURITY DEFINER, search_path=''; body audited in Section 3b)
     WHEN expected.expected_object = 'public.handle_new_user' THEN (
       SELECT CASE
-        WHEN NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='handle_new_user') THEN 'MISSING'
-        WHEN EXISTS (
-          SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-          WHERE n.nspname='public' AND p.proname='handle_new_user'
+        WHEN NOT EXISTS (
+          SELECT 1 FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'public' AND p.proname = 'handle_new_user'
+        ) THEN 'MISSING'
+        WHEN NOT EXISTS (
+          SELECT 1 FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'public' AND p.proname = 'handle_new_user'
             AND p.prosecdef = true
             AND p.proconfig @> ARRAY['search_path=']::text[]
-        ) THEN 'MATCH'
-        ELSE 'DIFFERENT'
+        ) THEN 'DIFFERENT'
+        ELSE 'NOT VERIFIABLE'
       END
     )
+
+    -- 0004: Trigger on auth.users executing public.handle_new_user
     WHEN expected.expected_object = 'trigger.on_auth_user_created' THEN (
       SELECT CASE
         WHEN NOT EXISTS (
@@ -1004,42 +1023,48 @@ SELECT
           WHERE n.nspname = 'auth' AND c.relname = 'users' AND t.tgname = 'on_auth_user_created'
             AND p_ns.nspname = 'public' AND p.proname = 'handle_new_user'
         ) THEN 'MATCH'
-        ELSE 'DIFFERENT' -- Trigger exists but executes an unexpected procedure
+        ELSE 'DIFFERENT'
       END
     )
 
-    -- 0005: property_documents.visibility (checks column, default, nullability, and check constraint)
+    -- 0005: property_documents.visibility (column type, default, NOT NULL, and CHECK constraint)
     WHEN expected.expected_object = 'property_documents.visibility' THEN (
       SELECT CASE
-        WHEN NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='property_documents' AND column_name='visibility') THEN 'MISSING'
+        WHEN NOT EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'property_documents' AND column_name = 'visibility'
+        ) THEN 'MISSING'
         WHEN EXISTS (
           SELECT 1 FROM information_schema.columns c
           JOIN pg_class cls ON cls.relname = c.table_name
           JOIN pg_namespace ns ON ns.oid = cls.relnamespace AND ns.nspname = c.table_schema
           JOIN pg_constraint con ON con.conrelid = cls.oid AND con.contype = 'c'
-          WHERE c.table_schema='public' AND c.table_name='property_documents' AND c.column_name='visibility'
-            AND c.data_type='text' AND c.is_nullable='NO' AND c.column_default = '''PRIVATE''::text'
+          WHERE c.table_schema = 'public' AND c.table_name = 'property_documents' AND c.column_name = 'visibility'
+            AND c.data_type = 'text' AND c.is_nullable = 'NO' AND c.column_default = '''PRIVATE''::text'
             AND con.conname = 'propvault_property_documents_visibility_check'
             AND pg_get_constraintdef(con.oid) ILIKE '%visibility%'
             AND pg_get_constraintdef(con.oid) ILIKE '%PRIVATE%'
             AND pg_get_constraintdef(con.oid) ILIKE '%PUBLIC%'
         ) THEN 'MATCH'
-        ELSE 'DIFFERENT' -- Column exists, but constraint, default, or nullability is not reconciled
+        ELSE 'DIFFERENT'
       END
     )
 
-    -- 0005: Cleanup queue table
+    -- 0005: Cleanup queue table (existence verified; columns audited in Section 2b/7e)
     WHEN expected.expected_object = 'public.property_media_cleanup_queue' THEN (
-      SELECT CASE WHEN to_regclass('public.property_media_cleanup_queue') IS NULL THEN 'MISSING' ELSE 'NOT VERIFIABLE' END
+      SELECT CASE
+        WHEN to_regclass('public.property_media_cleanup_queue') IS NULL THEN 'MISSING'
+        ELSE 'NOT VERIFIABLE'
+      END
     )
 
-    -- 0005: Storage buckets (checks public=false, size limit, allowed mime types)
+    -- 0005: Storage buckets (public status, size limit, and allowed MIME types)
     WHEN expected.expected_object = 'bucket.property-images' THEN (
       SELECT CASE
-        WHEN NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id='property-images') THEN 'MISSING'
+        WHEN NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'property-images') THEN 'MISSING'
         WHEN EXISTS (
           SELECT 1 FROM storage.buckets
-          WHERE id='property-images' AND public = false AND file_size_limit = 8388608
+          WHERE id = 'property-images' AND public = false AND file_size_limit = 8388608
             AND allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp']::text[]
         ) THEN 'MATCH'
         ELSE 'DIFFERENT'
@@ -1047,41 +1072,52 @@ SELECT
     )
     WHEN expected.expected_object = 'bucket.property-documents' THEN (
       SELECT CASE
-        WHEN NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id='property-documents') THEN 'MISSING'
+        WHEN NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'property-documents') THEN 'MISSING'
         WHEN EXISTS (
           SELECT 1 FROM storage.buckets
-          WHERE id='property-documents' AND public = false AND file_size_limit = 15728640
+          WHERE id = 'property-documents' AND public = false AND file_size_limit = 15728640
             AND allowed_mime_types = ARRAY['application/pdf']::text[]
         ) THEN 'MATCH'
         ELSE 'DIFFERENT'
       END
     )
 
-    -- 0005: Functions
+    -- 0005: Trigger functions (search_path='' verified; function body audited in Section 3b)
     WHEN expected.expected_object IN ('private.validate_property_image_storage_path', 'private.validate_property_document_storage_path') THEN (
       SELECT CASE
-        WHEN NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='private' AND p.proname=split_part(expected.expected_object, '.', 2)) THEN 'MISSING'
-        WHEN EXISTS (
-          SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-          WHERE n.nspname='private' AND p.proname=split_part(expected.expected_object, '.', 2)
+        WHEN NOT EXISTS (
+          SELECT 1 FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'private' AND p.proname = split_part(expected.expected_object, '.', 2)
+        ) THEN 'MISSING'
+        WHEN NOT EXISTS (
+          SELECT 1 FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'private' AND p.proname = split_part(expected.expected_object, '.', 2)
             AND p.proconfig @> ARRAY['search_path=']::text[]
-        ) THEN 'MATCH'
-        ELSE 'DIFFERENT'
+        ) THEN 'DIFFERENT'
+        ELSE 'NOT VERIFIABLE'
       END
     )
     WHEN expected.expected_object = 'private.enqueue_deleted_property_media' THEN (
       SELECT CASE
-        WHEN NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='private' AND p.proname='enqueue_deleted_property_media') THEN 'MISSING'
-        WHEN EXISTS (
-          SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-          WHERE n.nspname='private' AND p.proname='enqueue_deleted_property_media'
-            AND p.prosecdef = true AND p.proconfig @> ARRAY['search_path=']::text[]
-        ) THEN 'MATCH'
-        ELSE 'DIFFERENT'
+        WHEN NOT EXISTS (
+          SELECT 1 FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'private' AND p.proname = 'enqueue_deleted_property_media'
+        ) THEN 'MISSING'
+        WHEN NOT EXISTS (
+          SELECT 1 FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'private' AND p.proname = 'enqueue_deleted_property_media'
+            AND p.prosecdef = true
+            AND p.proconfig @> ARRAY['search_path=']::text[]
+        ) THEN 'DIFFERENT'
+        ELSE 'NOT VERIFIABLE'
       END
     )
 
-    -- 0005: Triggers (verifies table, trigger name, AND associated trigger function)
+    -- 0005: Triggers (table, trigger name, and exact associated trigger function)
     WHEN expected.expected_object = 'trigger.propvault_validate_property_image_storage_path' THEN (
       SELECT CASE
         WHEN NOT EXISTS (
@@ -1168,94 +1204,119 @@ SELECT
       SELECT CASE
         WHEN NOT EXISTS (
           SELECT 1 FROM pg_policies
-          WHERE schemaname='public' AND tablename='properties' AND policyname='Agents can create draft properties'
+          WHERE schemaname = 'public' AND tablename = 'properties' AND policyname = 'Agents can create draft properties'
         ) THEN 'MISSING'
-        WHEN EXISTS (
+        WHEN NOT EXISTS (
           SELECT 1 FROM pg_policies
-          WHERE schemaname='public' AND tablename='properties' AND policyname='Agents can create draft properties'
+          WHERE schemaname = 'public' AND tablename = 'properties' AND policyname = 'Agents can create draft properties'
             AND cmd = 'INSERT'
             AND roles = ARRAY['authenticated'::name]
             AND with_check ILIKE '%is_verified_agent%'
-            AND with_check ILIKE '%is_agent_owner%'
-            AND with_check ILIKE '%status%DRAFT%'
-        ) THEN 'MATCH'
-        ELSE 'DIFFERENT' -- Exists, but lacks verified agent gate or matching expressions
+        ) THEN 'DIFFERENT'
+        ELSE 'NOT VERIFIABLE'
       END
     )
     WHEN expected.expected_object = 'policy.properties.Agents can update their own properties' THEN (
       SELECT CASE
         WHEN NOT EXISTS (
           SELECT 1 FROM pg_policies
-          WHERE schemaname='public' AND tablename='properties' AND policyname='Agents can update their own properties'
+          WHERE schemaname = 'public' AND tablename = 'properties' AND policyname = 'Agents can update their own properties'
         ) THEN 'MISSING'
-        WHEN EXISTS (
+        WHEN NOT EXISTS (
           SELECT 1 FROM pg_policies
-          WHERE schemaname='public' AND tablename='properties' AND policyname='Agents can update their own properties'
+          WHERE schemaname = 'public' AND tablename = 'properties' AND policyname = 'Agents can update their own properties'
             AND cmd = 'UPDATE'
             AND roles = ARRAY['authenticated'::name]
-            AND qual ILIKE '%is_property_agent%'
             AND qual ILIKE '%is_verified_agent%'
-            AND with_check ILIKE '%is_agent_owner%'
             AND with_check ILIKE '%is_verified_agent%'
-        ) THEN 'MATCH'
-        ELSE 'DIFFERENT'
+        ) THEN 'DIFFERENT'
+        ELSE 'NOT VERIFIABLE'
       END
     )
     WHEN expected.expected_object = 'policy.properties.Agents can delete non-published properties' THEN (
       SELECT CASE
         WHEN NOT EXISTS (
           SELECT 1 FROM pg_policies
-          WHERE schemaname='public' AND tablename='properties' AND policyname='Agents can delete non-published properties'
+          WHERE schemaname = 'public' AND tablename = 'properties' AND policyname = 'Agents can delete non-published properties'
         ) THEN 'MISSING'
-        WHEN EXISTS (
+        WHEN NOT EXISTS (
           SELECT 1 FROM pg_policies
-          WHERE schemaname='public' AND tablename='properties' AND policyname='Agents can delete non-published properties'
+          WHERE schemaname = 'public' AND tablename = 'properties' AND policyname = 'Agents can delete non-published properties'
             AND cmd = 'DELETE'
             AND roles = ARRAY['authenticated'::name]
-            AND qual ILIKE '%is_property_agent%'
             AND qual ILIKE '%is_verified_agent%'
-            AND qual ILIKE '%PUBLISHED%'
-        ) THEN 'MATCH'
-        ELSE 'DIFFERENT'
+        ) THEN 'DIFFERENT'
+        ELSE 'NOT VERIFIABLE'
       END
     )
 
-    -- 0007: Tables
+    -- 0007: Tables (existence verified; columns audited in Section 2b/8b/8e/8g)
     WHEN expected.expected_object IN (
       'public.agent_verification_applications',
       'private.propvault_admin_memberships',
       'private.agent_verification_decisions'
     ) THEN (
-      SELECT CASE WHEN to_regclass(expected.expected_object) IS NULL THEN 'MISSING' ELSE 'NOT VERIFIABLE' END
+      SELECT CASE
+        WHEN to_regclass(expected.expected_object) IS NULL THEN 'MISSING'
+        ELSE 'NOT VERIFIABLE'
+      END
     )
 
-    -- 0007: RPCs (checks existence, security definer, empty search path)
+    -- 0007: RPCs (SECURITY DEFINER, search_path=''; function body audited in Section 3b)
     WHEN expected.expected_object LIKE 'rpc.%' THEN (
       SELECT CASE
-        WHEN NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname=split_part(expected.expected_object, '.', 2)) THEN 'MISSING'
-        WHEN EXISTS (
-          SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-          WHERE n.nspname='public' AND p.proname=split_part(expected.expected_object, '.', 2)
-            AND p.prosecdef = true AND p.proconfig @> ARRAY['search_path=']::text[]
-        ) THEN 'MATCH'
-        ELSE 'DIFFERENT'
+        WHEN NOT EXISTS (
+          SELECT 1 FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'public' AND p.proname = split_part(expected.expected_object, '.', 2)
+        ) THEN 'MISSING'
+        WHEN NOT EXISTS (
+          SELECT 1 FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'public' AND p.proname = split_part(expected.expected_object, '.', 2)
+            AND p.prosecdef = true
+            AND p.proconfig @> ARRAY['search_path=']::text[]
+        ) THEN 'DIFFERENT'
+        ELSE 'NOT VERIFIABLE'
       END
     )
 
     -- 0007: Private helper functions
-    WHEN expected.expected_object IN ('private.is_propvault_admin', 'private.prevent_agent_verification_decision_mutation') THEN (
+    WHEN expected.expected_object = 'private.is_propvault_admin' THEN (
       SELECT CASE
-        WHEN NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='private' AND p.proname=split_part(expected.expected_object, '.', 2)) THEN 'MISSING'
-        WHEN EXISTS (
-          SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-          WHERE n.nspname='private' AND p.proname=split_part(expected.expected_object, '.', 2)
+        WHEN NOT EXISTS (
+          SELECT 1 FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'private' AND p.proname = 'is_propvault_admin'
+        ) THEN 'MISSING'
+        WHEN NOT EXISTS (
+          SELECT 1 FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'private' AND p.proname = 'is_propvault_admin'
+            AND p.prosecdef = true
             AND p.proconfig @> ARRAY['search_path=']::text[]
-        ) THEN 'MATCH'
-        ELSE 'DIFFERENT'
+        ) THEN 'DIFFERENT'
+        ELSE 'NOT VERIFIABLE'
+      END
+    )
+    WHEN expected.expected_object = 'private.prevent_agent_verification_decision_mutation' THEN (
+      SELECT CASE
+        WHEN NOT EXISTS (
+          SELECT 1 FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'private' AND p.proname = 'prevent_agent_verification_decision_mutation'
+        ) THEN 'MISSING'
+        WHEN NOT EXISTS (
+          SELECT 1 FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'private' AND p.proname = 'prevent_agent_verification_decision_mutation'
+            AND p.proconfig @> ARRAY['search_path=']::text[]
+        ) THEN 'DIFFERENT'
+        ELSE 'NOT VERIFIABLE'
       END
     )
 
-    -- 0007: Trigger (verifies table, trigger name, AND associated trigger function)
+    -- 0007: Trigger on decision table
     WHEN expected.expected_object = 'trigger.prevent_decision_mutation' THEN (
       SELECT CASE
         WHEN NOT EXISTS (
@@ -1282,65 +1343,65 @@ SELECT
   expected.audit_detail
 FROM (VALUES
   -- 0001
-  ('0001', 'listing_type',                             'ENUM',           'Verifies labels match (SALE, RENT, BOTH)'),
-  ('0001', 'property_status',                          'ENUM',           'Verifies labels match (DRAFT, PUBLISHED, ARCHIVED)'),
-  ('0001', 'disclosure_status',                        'ENUM',           'Verifies labels match (DRAFT, SUBMITTED, VERIFIED, REJECTED)'),
-  ('0001', 'issue_severity',                           'ENUM',           'Verifies labels match (LOW, MEDIUM, HIGH, CRITICAL)'),
-  ('0001', 'verification_status',                      'ENUM',           'Verifies labels match (PENDING, VERIFIED, REJECTED)'),
-  ('0001', 'public.profiles',                          'TABLE',          'Table existence verified; column details audited in Section 2b'),
-  ('0001', 'public.agent_profiles',                    'TABLE',          'Table existence verified; column details audited in Section 2b'),
-  ('0001', 'public.agent_verifications',               'TABLE',          'Table existence verified; column details audited in Section 2b'),
-  ('0001', 'public.properties',                        'TABLE',          'Table existence verified; column details audited in Section 2b'),
-  ('0001', 'public.property_images',                   'TABLE',          'Table existence verified; column details audited in Section 2b'),
-  ('0001', 'public.property_disclosures',              'TABLE',          'Table existence verified; column details audited in Section 2b'),
-  ('0001', 'public.structural_reports',                'TABLE',          'Table existence verified; column details audited in Section 2b'),
-  ('0001', 'public.property_issues',                   'TABLE',          'Table existence verified; column details audited in Section 2b'),
-  ('0001', 'public.builder_records',                   'TABLE',          'Table existence verified; column details audited in Section 2b'),
-  ('0001', 'public.occupancy_records',                 'TABLE',          'Table existence verified; column details audited in Section 2b'),
-  ('0001', 'public.property_documents',                'TABLE',          'Table existence verified; column details audited in Section 2b'),
-  ('0001', 'public.rental_details',                    'TABLE',          'Table existence verified; column details audited in Section 2b'),
+  ('0001', 'listing_type',                             'ENUM',           'Verifies exact enum labels (SALE, RENT, BOTH)'),
+  ('0001', 'property_status',                          'ENUM',           'Verifies exact enum labels (DRAFT, PUBLISHED, ARCHIVED)'),
+  ('0001', 'disclosure_status',                        'ENUM',           'Verifies exact enum labels (DRAFT, SUBMITTED, VERIFIED, REJECTED)'),
+  ('0001', 'issue_severity',                           'ENUM',           'Verifies exact enum labels (LOW, MEDIUM, HIGH, CRITICAL)'),
+  ('0001', 'verification_status',                      'ENUM',           'Verifies exact enum labels (PENDING, VERIFIED, REJECTED)'),
+  ('0001', 'public.profiles',                          'TABLE',          'Table existence verified; column and constraint details audited in Section 2b'),
+  ('0001', 'public.agent_profiles',                    'TABLE',          'Table existence verified; column and constraint details audited in Section 2b'),
+  ('0001', 'public.agent_verifications',               'TABLE',          'Table existence verified; column and constraint details audited in Section 2b'),
+  ('0001', 'public.properties',                        'TABLE',          'Table existence verified; column and constraint details audited in Section 2b'),
+  ('0001', 'public.property_images',                   'TABLE',          'Table existence verified; column and constraint details audited in Section 2b'),
+  ('0001', 'public.property_disclosures',              'TABLE',          'Table existence verified; column and constraint details audited in Section 2b'),
+  ('0001', 'public.structural_reports',                'TABLE',          'Table existence verified; column and constraint details audited in Section 2b'),
+  ('0001', 'public.property_issues',                   'TABLE',          'Table existence verified; column and constraint details audited in Section 2b'),
+  ('0001', 'public.builder_records',                   'TABLE',          'Table existence verified; column and constraint details audited in Section 2b'),
+  ('0001', 'public.occupancy_records',                 'TABLE',          'Table existence verified; column and constraint details audited in Section 2b'),
+  ('0001', 'public.property_documents',                'TABLE',          'Table existence verified; column and constraint details audited in Section 2b'),
+  ('0001', 'public.rental_details',                    'TABLE',          'Table existence verified; column and constraint details audited in Section 2b'),
   -- 0002
   ('0002', 'agent_profiles.display_name',              'COLUMN',         'Verifies column exists and data_type is text'),
   ('0002', 'agent_profiles.avatar_url',                'COLUMN',         'Verifies column exists and data_type is text'),
   -- 0003
-  ('0003', 'private schema',                           'SCHEMA',         'Verifies schema existence'),
-  ('0003', 'private.is_agent_owner',                   'FUNCTION',       'Verifies SECURITY DEFINER and search_path='''''),
-  ('0003', 'private.is_property_agent',                'FUNCTION',       'Verifies SECURITY DEFINER and search_path='''''),
-  ('0003', 'private.is_verified_agent',                'FUNCTION',       'Verifies SECURITY DEFINER and search_path='''''),
-  ('0003', 'private.is_public_property',               'FUNCTION',       'Verifies SECURITY DEFINER and search_path='''''),
-  ('0003', 'private.has_verified_disclosure',          'FUNCTION',       'Verifies SECURITY DEFINER and search_path='''''),
-  ('0003', 'private.can_publish_property',             'FUNCTION',       'Verifies SECURITY DEFINER and search_path='''''),
+  ('0003', 'private schema',                           'SCHEMA',         'Verifies schema existence in information_schema.schemata'),
+  ('0003', 'private.is_agent_owner',                   'FUNCTION',       'Verifies SECURITY DEFINER and empty search_path; function body audited in Section 3b'),
+  ('0003', 'private.is_property_agent',                'FUNCTION',       'Verifies SECURITY DEFINER and empty search_path; function body audited in Section 3b'),
+  ('0003', 'private.is_verified_agent',                'FUNCTION',       'Verifies SECURITY DEFINER and empty search_path; function body audited in Section 3b'),
+  ('0003', 'private.is_public_property',               'FUNCTION',       'Verifies SECURITY DEFINER and empty search_path; function body audited in Section 3b'),
+  ('0003', 'private.has_verified_disclosure',          'FUNCTION',       'Verifies SECURITY DEFINER and empty search_path; function body audited in Section 3b'),
+  ('0003', 'private.can_publish_property',             'FUNCTION',       'Verifies SECURITY DEFINER and empty search_path; function body audited in Section 3b'),
   -- 0004
-  ('0004', 'public.handle_new_user',                   'FUNCTION',       'Verifies SECURITY DEFINER and search_path='''''),
-  ('0004', 'trigger.on_auth_user_created',             'TRIGGER',        'Verifies trigger on auth.users pointing to public.handle_new_user'),
+  ('0004', 'public.handle_new_user',                   'FUNCTION',       'Verifies SECURITY DEFINER and empty search_path; function body audited in Section 3b'),
+  ('0004', 'trigger.on_auth_user_created',             'TRIGGER',        'Verifies trigger on auth.users executing public.handle_new_user'),
   -- 0005
-  ('0005', 'property_documents.visibility',            'COLUMN',         'Verifies text type, NOT NULL, DEFAULT ''PRIVATE'', and check constraint'),
-  ('0005', 'public.property_media_cleanup_queue',      'TABLE',          'Table existence verified; column details audited in Section 2b'),
+  ('0005', 'property_documents.visibility',            'COLUMN',         'Verifies text type, NOT NULL, DEFAULT PRIVATE, and check constraint'),
+  ('0005', 'public.property_media_cleanup_queue',      'TABLE',          'Table existence verified; column details audited in Section 2b/7e'),
   ('0005', 'bucket.property-images',                   'STORAGE BUCKET', 'Verifies public=false, size_limit=8MB, and allowed image MIME types'),
   ('0005', 'bucket.property-documents',                'STORAGE BUCKET', 'Verifies public=false, size_limit=15MB, and allowed PDF MIME type'),
-  ('0005', 'private.validate_property_image_storage_path',   'FUNCTION', 'Verifies trigger function and search_path='''''),
-  ('0005', 'private.validate_property_document_storage_path','FUNCTION', 'Verifies trigger function and search_path='''''),
-  ('0005', 'private.enqueue_deleted_property_media',         'FUNCTION', 'Verifies SECURITY DEFINER trigger function and search_path='''''),
-  ('0005', 'trigger.propvault_validate_property_image_storage_path',    'TRIGGER', 'Verifies trigger on public.property_images pointing to validate_property_image_storage_path'),
-  ('0005', 'trigger.propvault_validate_property_document_storage_path', 'TRIGGER', 'Verifies trigger on public.property_documents pointing to validate_property_document_storage_path'),
-  ('0005', 'trigger.propvault_enqueue_deleted_property_image',          'TRIGGER', 'Verifies trigger on public.property_images pointing to enqueue_deleted_property_media'),
-  ('0005', 'trigger.propvault_enqueue_deleted_property_document',       'TRIGGER', 'Verifies trigger on public.property_documents pointing to enqueue_deleted_property_media'),
+  ('0005', 'private.validate_property_image_storage_path',   'FUNCTION', 'Verifies trigger function and empty search_path; function body audited in Section 3b'),
+  ('0005', 'private.validate_property_document_storage_path','FUNCTION', 'Verifies trigger function and empty search_path; function body audited in Section 3b'),
+  ('0005', 'private.enqueue_deleted_property_media',         'FUNCTION', 'Verifies SECURITY DEFINER trigger function and empty search_path; function body audited in Section 3b'),
+  ('0005', 'trigger.propvault_validate_property_image_storage_path',    'TRIGGER', 'Verifies trigger on public.property_images executing validate_property_image_storage_path'),
+  ('0005', 'trigger.propvault_validate_property_document_storage_path', 'TRIGGER', 'Verifies trigger on public.property_documents executing validate_property_document_storage_path'),
+  ('0005', 'trigger.propvault_enqueue_deleted_property_image',          'TRIGGER', 'Verifies trigger on public.property_images executing enqueue_deleted_property_media'),
+  ('0005', 'trigger.propvault_enqueue_deleted_property_document',       'TRIGGER', 'Verifies trigger on public.property_documents executing enqueue_deleted_property_media'),
   -- 0006
-  ('0006', 'policy.properties.Agents can create draft properties',          'RLS POLICY', 'Verifies INSERT, authenticated role, and is_verified_agent gate from 0006'),
-  ('0006', 'policy.properties.Agents can update their own properties',      'RLS POLICY', 'Verifies UPDATE, authenticated role, and is_verified_agent gate from 0006'),
-  ('0006', 'policy.properties.Agents can delete non-published properties', 'RLS POLICY', 'Verifies DELETE, authenticated role, and is_verified_agent gate from 0006'),
+  ('0006', 'policy.properties.Agents can create draft properties',          'RLS POLICY', 'Verifies INSERT, authenticated role, and is_verified_agent gate; full expression audited in Section 5b'),
+  ('0006', 'policy.properties.Agents can update their own properties',      'RLS POLICY', 'Verifies UPDATE, authenticated role, and is_verified_agent gate; full expression audited in Section 5b'),
+  ('0006', 'policy.properties.Agents can delete non-published properties', 'RLS POLICY', 'Verifies DELETE, authenticated role, and is_verified_agent gate; full expression audited in Section 5b'),
   -- 0007
-  ('0007', 'public.agent_verification_applications',   'TABLE',          'Table existence verified; column details audited in Section 2b'),
-  ('0007', 'private.propvault_admin_memberships',      'TABLE',          'Table existence verified; column details audited in Section 2b'),
-  ('0007', 'private.agent_verification_decisions',     'TABLE',          'Table existence verified; column details audited in Section 2b'),
-  ('0007', 'rpc.submit_agent_verification_application','FUNCTION',       'Verifies public RPC, SECURITY DEFINER, and search_path='''''),
-  ('0007', 'rpc.admin_list_pending_agent_applications','FUNCTION',       'Verifies public RPC, SECURITY DEFINER, and search_path='''''),
-  ('0007', 'rpc.admin_get_agent_application',          'FUNCTION',       'Verifies public RPC, SECURITY DEFINER, and search_path='''''),
-  ('0007', 'rpc.admin_review_agent_application',       'FUNCTION',       'Verifies public RPC, SECURITY DEFINER, and search_path='''''),
-  ('0007', 'rpc.is_current_user_propvault_admin',      'FUNCTION',       'Verifies public RPC, SECURITY DEFINER, and search_path='''''),
-  ('0007', 'private.is_propvault_admin',               'FUNCTION',       'Verifies SECURITY DEFINER and search_path='''''),
-  ('0007', 'private.prevent_agent_verification_decision_mutation', 'FUNCTION', 'Verifies trigger function and search_path='''''),
-  ('0007', 'trigger.prevent_decision_mutation',        'TRIGGER',        'Verifies trigger on private.agent_verification_decisions pointing to prevent_agent_verification_decision_mutation')
+  ('0007', 'public.agent_verification_applications',   'TABLE',          'Table existence verified; column details audited in Section 2b/8b'),
+  ('0007', 'private.propvault_admin_memberships',      'TABLE',          'Table existence verified; column details audited in Section 2b/8e'),
+  ('0007', 'private.agent_verification_decisions',     'TABLE',          'Table existence verified; column details audited in Section 2b/8g'),
+  ('0007', 'rpc.submit_agent_verification_application','FUNCTION',       'Verifies public RPC, SECURITY DEFINER, and empty search_path; function body audited in Section 3b'),
+  ('0007', 'rpc.admin_list_pending_agent_applications','FUNCTION',       'Verifies public RPC, SECURITY DEFINER, and empty search_path; function body audited in Section 3b'),
+  ('0007', 'rpc.admin_get_agent_application',          'FUNCTION',       'Verifies public RPC, SECURITY DEFINER, and empty search_path; function body audited in Section 3b'),
+  ('0007', 'rpc.admin_review_agent_application',       'FUNCTION',       'Verifies public RPC, SECURITY DEFINER, and empty search_path; function body audited in Section 3b'),
+  ('0007', 'rpc.is_current_user_propvault_admin',      'FUNCTION',       'Verifies public RPC, SECURITY DEFINER, and empty search_path; function body audited in Section 3b'),
+  ('0007', 'private.is_propvault_admin',               'FUNCTION',       'Verifies SECURITY DEFINER and empty search_path; function body audited in Section 3b'),
+  ('0007', 'private.prevent_agent_verification_decision_mutation', 'FUNCTION', 'Verifies trigger function and empty search_path; function body audited in Section 3b'),
+  ('0007', 'trigger.prevent_decision_mutation',        'TRIGGER',        'Verifies trigger on private.agent_verification_decisions executing prevent_agent_verification_decision_mutation')
 ) AS expected(migration, expected_object, object_type, audit_detail)
 ORDER BY expected.migration, expected.object_type, expected.expected_object;
 
@@ -1483,6 +1544,7 @@ FROM public.property_documents;
 -- END OF SCRIPT — SAFETY CONFIRMATION
 -- =============================================================================
 -- This script contains ZERO write operations. No CREATE, ALTER, DROP, TRUNCATE,
--- INSERT, UPDATE, or DELETE statements are present. No environment variables or
--- secrets are accessed or printed. No database was modified.
+-- INSERT, UPDATE, DELETE, GRANT, REVOKE, CALL, or administrative statements are
+-- present. No environment variables or secrets are accessed or printed.
+-- No database was modified.
 -- =============================================================================
