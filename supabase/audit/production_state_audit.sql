@@ -1,5 +1,5 @@
 -- =============================================================================
--- PROPVault — Production Database State Audit
+-- PROPVault - Production Database State Audit
 -- Stage 2: Read-Only Schema & Data Inventory
 -- =============================================================================
 --
@@ -13,7 +13,7 @@
 -- EXECUTION STRUCTURE & RUN ORDER:
 --   The script is divided into two distinct groups to prevent statement aborts:
 --
---   [GROUP A — UNCONDITIONAL CATALOG INSPECTIONS]:
+--   [GROUP A - UNCONDITIONAL CATALOG INSPECTIONS]:
 --     Strictly read-only catalog inspections querying PostgreSQL system views
 --     and catalog tables (pg_class, pg_proc, pg_constraint, pg_policies,
 --     pg_trigger, pg_type, pg_enum, pg_indexes, information_schema).
@@ -26,7 +26,7 @@
 --               9a, 10a-10d, 11a (Step 1), 11b (Step 1), 11c (Step 1),
 --               11d (Step 1), 11e (Step 1).
 --
---   [GROUP B — CONDITIONAL DATA ROW AUDITS]:
+--   [GROUP B - CONDITIONAL DATA ROW AUDITS]:
 --     Queries that read data rows directly from application or Storage tables.
 --     Every query in Group B is strictly gated by an explicit catalog prerequisite
 --     in Group A confirming BOTH table existence AND every referenced column.
@@ -41,7 +41,7 @@
 
 
 -- =============================================================================
--- SECTION 1 — MIGRATION HISTORY
+-- SECTION 1 - MIGRATION HISTORY
 -- =============================================================================
 -- Note: A missing schema_migrations table does NOT imply zero migrations have
 -- been applied. Supabase projects initialized via dashboard or early CLI tools
@@ -57,7 +57,7 @@ SELECT
       WHERE table_schema = 'supabase_migrations'
         AND table_name   = 'schema_migrations'
     ) THEN 'EXISTS'
-    ELSE 'MISSING — table does not exist; migration history must be reconstructed'
+    ELSE 'MISSING - table does not exist; migration history must be reconstructed'
   END AS status;
 
 
@@ -92,7 +92,7 @@ ORDER BY version ASC;
 
 
 -- =============================================================================
--- SECTION 2 — SCHEMA INVENTORY
+-- SECTION 2 - SCHEMA INVENTORY
 -- =============================================================================
 
 -- ---------------------------------------------------------------------------
@@ -236,7 +236,7 @@ ORDER BY schemaname, tablename, indexname;
 
 
 -- =============================================================================
--- SECTION 3 — FUNCTION INVENTORY
+-- SECTION 3 - FUNCTION INVENTORY
 -- =============================================================================
 
 -- ---------------------------------------------------------------------------
@@ -311,7 +311,7 @@ ORDER BY n.nspname, p.proname;
 
 
 -- =============================================================================
--- SECTION 4 — TRIGGER INVENTORY
+-- SECTION 4 - TRIGGER INVENTORY
 -- =============================================================================
 
 -- ---------------------------------------------------------------------------
@@ -344,7 +344,7 @@ ORDER BY n.nspname, c.relname, t.tgname;
 
 
 -- =============================================================================
--- SECTION 5 — RLS AND PERMISSIONS
+-- SECTION 5 - RLS AND PERMISSIONS
 -- =============================================================================
 
 -- ---------------------------------------------------------------------------
@@ -457,7 +457,7 @@ SELECT
     ELSE 'STRUCTURAL_MATCH (name, command, and role match; manual comparison of expressions required)'
   END AS structural_status,
   CASE
-    WHEN pol.policyname IS NULL THEN 'N/A — policy missing'
+    WHEN pol.policyname IS NULL THEN 'N/A - policy missing'
     WHEN (coalesce(pol.qual, '') || ' ' || coalesce(pol.with_check, '')) ILIKE '%is_verified_agent%'
       THEN 'Pattern is_verified_agent detected (heuristic indicator only; manual expression review required against migrations 0006/0007)'
     WHEN (coalesce(pol.qual, '') || ' ' || coalesce(pol.with_check, '')) ILIKE '%is_property_agent%'
@@ -470,11 +470,11 @@ SELECT
   pol.with_check     AS actual_with_check_expression
 FROM (
   VALUES
-    -- 3 Property Write Policies (Migration 0006)
+    - 3 Property Write Policies (Migration 0006)
     ('properties',           'Agents can create draft properties',             'INSERT', 'authenticated'),
     ('properties',           'Agents can update their own properties',         'UPDATE', 'authenticated'),
     ('properties',           'Agents can delete non-published properties',      'DELETE', 'authenticated'),
-    -- 12 Child Table Write Policies (Migration 0003 -> upgraded in Migration 0007)
+    - 12 Child Table Write Policies (Migration 0003 -> upgraded in Migration 0007)
     ('property_disclosures', 'Agents can create draft disclosures',            'INSERT', 'authenticated'),
     ('property_disclosures', 'Agents can update unverified disclosures',        'UPDATE', 'authenticated'),
     ('property_disclosures', 'Agents can delete draft disclosures',            'DELETE', 'authenticated'),
@@ -519,7 +519,7 @@ SELECT
       'Propvault agents can upload property documents',
       'Propvault agents can remove property documents'
     )
-      THEN 'LEFTOVER_WRITE_POLICY — should have been dropped by 0005'
+      THEN 'LEFTOVER_WRITE_POLICY - should have been dropped by 0005'
     ELSE 'CUSTOM_OR_UNEXPECTED_STORAGE_POLICY'
   END AS policy_status,
   pol.qual        AS using_expression,
@@ -531,7 +531,7 @@ ORDER BY pol.policyname;
 
 
 -- =============================================================================
--- SECTION 6 — STORAGE INVENTORY
+-- SECTION 6 - STORAGE INVENTORY
 -- =============================================================================
 -- NOTE ON STORAGE VALIDATION (MIGRATION 0005):
 -- The queries in this section inspect PostgreSQL database rows, path strings,
@@ -550,7 +550,7 @@ SELECT
   r.expected_relation,
   CASE
     WHEN to_regclass(r.expected_relation) IS NOT NULL THEN 'PRESENT'
-    ELSE 'ABSENT — do not execute queries targeting this relation'
+    ELSE 'ABSENT - do not execute queries targeting this relation'
   END AS relation_status,
   c.relkind,
   pg_size_pretty(pg_total_relation_size(c.oid)) AS total_size
@@ -565,7 +565,7 @@ LEFT JOIN pg_class c ON c.oid = to_regclass(r.expected_relation);
 SELECT
   'storage.buckets columns' AS target,
   CASE
-    WHEN to_regclass('storage.buckets') IS NULL THEN 'MISSING_RELATION — storage.buckets absent'
+    WHEN to_regclass('storage.buckets') IS NULL THEN 'MISSING_RELATION - storage.buckets absent'
     WHEN NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'storage' AND table_name = 'buckets' AND column_name = 'id') THEN 'MISSING_COLUMN_id'
     WHEN NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'storage' AND table_name = 'buckets' AND column_name = 'name') THEN 'MISSING_COLUMN_name'
     WHEN NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'storage' AND table_name = 'buckets' AND column_name = 'public') THEN 'MISSING_COLUMN_public'
@@ -573,20 +573,20 @@ SELECT
     WHEN NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'storage' AND table_name = 'buckets' AND column_name = 'allowed_mime_types') THEN 'MISSING_COLUMN_allowed_mime_types'
     WHEN NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'storage' AND table_name = 'buckets' AND column_name = 'created_at') THEN 'MISSING_COLUMN_created_at'
     WHEN NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'storage' AND table_name = 'buckets' AND column_name = 'updated_at') THEN 'MISSING_COLUMN_updated_at'
-    ELSE 'READY — all referenced storage.buckets columns confirmed'
+    ELSE 'READY - all referenced storage.buckets columns confirmed'
   END AS status;
 
 -- Step 3: [UNCONDITIONAL] Verify all referenced columns in storage.objects
 SELECT
   'storage.objects columns' AS target,
   CASE
-    WHEN to_regclass('storage.objects') IS NULL THEN 'MISSING_RELATION — storage.objects absent'
+    WHEN to_regclass('storage.objects') IS NULL THEN 'MISSING_RELATION - storage.objects absent'
     WHEN NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'storage' AND table_name = 'objects' AND column_name = 'id') THEN 'MISSING_COLUMN_id'
     WHEN NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'storage' AND table_name = 'objects' AND column_name = 'bucket_id') THEN 'MISSING_COLUMN_bucket_id'
     WHEN NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'storage' AND table_name = 'objects' AND column_name = 'name') THEN 'MISSING_COLUMN_name'
     WHEN NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'storage' AND table_name = 'objects' AND column_name = 'metadata') THEN 'MISSING_COLUMN_metadata'
     WHEN NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'storage' AND table_name = 'objects' AND column_name = 'created_at') THEN 'MISSING_COLUMN_created_at'
-    ELSE 'READY — all referenced storage.objects columns confirmed'
+    ELSE 'READY - all referenced storage.objects columns confirmed'
   END AS status;
 
 
@@ -594,7 +594,7 @@ SELECT
 -- 6b. [CONDITIONAL] Config for property-images and property-documents buckets
 -- PREREQUISITES:
 --   1. Section 6a Step 1 confirms storage.buckets is 'PRESENT'.
---   2. Section 6a Step 2 returns 'READY — all referenced storage.buckets columns confirmed'.
+--   2. Section 6a Step 2 returns 'READY - all referenced storage.buckets columns confirmed'.
 -- If either prerequisite fails or is MISSING, SKIP this query entirely.
 -- ---------------------------------------------------------------------------
 SELECT
@@ -614,7 +614,7 @@ ORDER BY id;
 -- 6c. [CONDITIONAL] List all storage buckets (to detect unexpected ones)
 -- PREREQUISITES:
 --   1. Section 6a Step 1 confirms storage.buckets is 'PRESENT'.
---   2. Section 6a Step 2 returns 'READY — all referenced storage.buckets columns confirmed'.
+--   2. Section 6a Step 2 returns 'READY - all referenced storage.buckets columns confirmed'.
 -- If either prerequisite fails or is MISSING, SKIP this query entirely.
 -- ---------------------------------------------------------------------------
 SELECT
@@ -651,7 +651,7 @@ ORDER BY policyname;
 -- 6e. [CONDITIONAL] Storage object counts & aggregate size (resilient to NULL/malformed)
 -- PREREQUISITES:
 --   1. Section 6a Step 1 confirms storage.objects is 'PRESENT'.
---   2. Section 6a Step 3 returns 'READY — all referenced storage.objects columns confirmed'.
+--   2. Section 6a Step 3 returns 'READY - all referenced storage.objects columns confirmed'.
 -- If either prerequisite fails or any referenced column is missing, SKIP this query entirely.
 -- Protected with 18-digit numeric regex to prevent syntax casting errors and bigint overflow.
 -- ---------------------------------------------------------------------------
@@ -685,7 +685,7 @@ ORDER BY bucket_id;
 -- 6f. [CONDITIONAL] Sample of 50 storage objects with strict 0005 validation
 -- PREREQUISITES:
 --   1. Section 6a Step 1 confirms storage.objects is 'PRESENT'.
---   2. Section 6a Step 3 returns 'READY — all referenced storage.objects columns confirmed'.
+--   2. Section 6a Step 3 returns 'READY - all referenced storage.objects columns confirmed'.
 -- If either prerequisite fails or any referenced column is missing, SKIP this query entirely.
 -- Evaluates path regex, allowed MIME types, and size boundaries per migration 0005.
 -- ---------------------------------------------------------------------------
@@ -698,7 +698,7 @@ SELECT
     WHEN metadata->>'size' ~ '^[0-9]{1,18}$' THEN (metadata->>'size')::bigint
     ELSE NULL
   END                   AS size_bytes,
-  -- Migration 0005 Path Structure Check
+  - Migration 0005 Path Structure Check
   CASE
     WHEN name IS NULL THEN 'INVALID: NULL path'
     WHEN bucket_id = 'property-images'
@@ -709,7 +709,7 @@ SELECT
       THEN 'VALID'
     ELSE 'INVALID: path structure or extension violates 0005 regex'
   END                   AS path_validation,
-  -- Migration 0005 MIME Type Check
+  - Migration 0005 MIME Type Check
   CASE
     WHEN metadata IS NULL OR metadata->>'mimetype' IS NULL THEN 'INVALID: NULL mime'
     WHEN bucket_id = 'property-images'
@@ -720,7 +720,7 @@ SELECT
       THEN 'VALID'
     ELSE 'INVALID: mime type not allowed by 0005'
   END                   AS mime_validation,
-  -- Migration 0005 Size Limit Check
+  - Migration 0005 Size Limit Check
   CASE
     WHEN metadata IS NULL OR metadata->>'size' IS NULL OR metadata->>'size' !~ '^[0-9]{1,18}$' THEN 'INVALID: missing or malformed size'
     WHEN bucket_id = 'property-images' AND (metadata->>'size')::bigint <= 8388608 THEN 'VALID'
@@ -738,7 +738,7 @@ LIMIT 50;
 -- 6g. [CONDITIONAL] Count of storage objects failing migration 0005 checks
 -- PREREQUISITES:
 --   1. Section 6a Step 1 confirms storage.objects is 'PRESENT'.
---   2. Section 6a Step 3 returns 'READY — all referenced storage.objects columns confirmed'.
+--   2. Section 6a Step 3 returns 'READY - all referenced storage.objects columns confirmed'.
 -- If either prerequisite fails or any referenced column is missing, SKIP this query entirely.
 -- Fully counts NULLs as invalid and uses sequential short-circuiting CASE to prevent cast errors.
 -- ---------------------------------------------------------------------------
@@ -784,7 +784,7 @@ ORDER BY bucket_id;
 
 
 -- =============================================================================
--- SECTION 7 — MEDIA DATA INTEGRITY
+-- SECTION 7 - MEDIA DATA INTEGRITY
 -- =============================================================================
 -- NOTE: Queries in this section audit database rows in public schema tables.
 -- They do not verify physical bytes in underlying storage buckets.
@@ -834,7 +834,7 @@ SELECT
       'CHECK (visibility = ANY (ARRAY[''PRIVATE''::text, ''PUBLIC''::text]))',
       'CHECK (visibility IN (''PRIVATE'', ''PUBLIC''))'
     ) THEN 'MATCH'
-    ELSE 'NOT VERIFIABLE — constraint exists under expected name but deparsed AST requires manual review'
+    ELSE 'NOT VERIFIABLE - constraint exists under expected name but deparsed AST requires manual review'
   END AS status,
   (SELECT column_default FROM information_schema.columns WHERE table_schema='public' AND table_name='property_documents' AND column_name='visibility') AS current_default,
   (SELECT is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name='property_documents' AND column_name='visibility') AS current_nullable,
@@ -884,16 +884,16 @@ SELECT
       THEN 'MISSING_COLUMN_properties.id'
     WHEN NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'properties' AND column_name = 'agent_id')
       THEN 'MISSING_COLUMN_properties.agent_id'
-    ELSE 'READY — all referenced tables and columns confirmed'
+    ELSE 'READY - all referenced tables and columns confirmed'
   END AS status;
 
 -- Step 2: [CONDITIONAL] Audit property_images records
--- PREREQUISITE: Run ONLY if Step 1 returns 'READY — all referenced tables and columns confirmed'.
+-- PREREQUISITE: Run ONLY if Step 1 returns 'READY - all referenced tables and columns confirmed'.
 -- If Step 1 reports missing tables or columns, SKIP this query entirely.
 SELECT
   COUNT(*) AS total_image_records,
   COUNT(*) FILTER (WHERE p.id IS NOT NULL) AS records_with_matching_property,
-  COUNT(*) FILTER (WHERE p.id IS NULL)     AS records_without_matching_property, -- ORPHANS
+  COUNT(*) FILTER (WHERE p.id IS NULL)     AS records_without_matching_property, - ORPHANS
   COUNT(*) FILTER (
     WHERE pi.storage_path IS NULL
        OR pi.storage_path !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$'
@@ -942,16 +942,16 @@ SELECT
       THEN 'MISSING_COLUMN_properties.id'
     WHEN NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'properties' AND column_name = 'agent_id')
       THEN 'MISSING_COLUMN_properties.agent_id'
-    ELSE 'READY — all referenced tables and columns confirmed'
+    ELSE 'READY - all referenced tables and columns confirmed'
   END AS status;
 
 -- Step 2: [CONDITIONAL] Audit property_documents records
--- PREREQUISITE: Run ONLY if Step 1 returns 'READY — all referenced tables and columns confirmed'.
+-- PREREQUISITE: Run ONLY if Step 1 returns 'READY - all referenced tables and columns confirmed'.
 -- If Step 1 reports missing tables or columns, SKIP this query entirely.
 SELECT
   COUNT(*) AS total_document_records,
   COUNT(*) FILTER (WHERE p.id IS NOT NULL) AS records_with_matching_property,
-  COUNT(*) FILTER (WHERE p.id IS NULL)     AS records_without_matching_property, -- ORPHANS
+  COUNT(*) FILTER (WHERE p.id IS NULL)     AS records_without_matching_property, - ORPHANS
   COUNT(*) FILTER (
     WHERE pd.storage_path IS NULL
        OR pd.storage_path !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.pdf$'
@@ -1005,13 +1005,13 @@ SELECT
       THEN 'MISSING_COLUMN_bucket_id'
     WHEN NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'property_media_cleanup_queue' AND column_name = 'reason')
       THEN 'MISSING_COLUMN_reason'
-    ELSE 'READY — bucket_id and reason columns confirmed'
+    ELSE 'READY - bucket_id and reason columns confirmed'
   END AS status;
 
 -- Step 3: [CONDITIONAL] Record count by bucket and reason
 -- PREREQUISITES:
 --   1. Step 1 returns 'EXISTS'.
---   2. Step 2 returns 'READY — bucket_id and reason columns confirmed'.
+--   2. Step 2 returns 'READY - bucket_id and reason columns confirmed'.
 -- If Step 1 reports MISSING or Step 2 reports missing columns, SKIP this query entirely.
 SELECT
   bucket_id,
@@ -1042,11 +1042,11 @@ SELECT
       SELECT 1 FROM information_schema.columns
       WHERE table_schema = 'public' AND table_name = 'property_media_cleanup_queue' AND column_name = 'agent_id'
     ) THEN 'MISSING_COLUMN_agent_id'
-    ELSE 'READY — table and required columns confirmed'
+    ELSE 'READY - table and required columns confirmed'
   END AS status;
 
 -- Step 2: [CONDITIONAL] Check for orphaned cleanup queue entries
--- PREREQUISITE: Run ONLY if Step 1 returns 'READY — table and required columns confirmed'.
+-- PREREQUISITE: Run ONLY if Step 1 returns 'READY - table and required columns confirmed'.
 -- If Step 1 returns MISSING_TABLE or missing column, SKIP this query.
 SELECT
   COUNT(*) FILTER (WHERE property_id IS NULL) AS orphaned_property_fk,
@@ -1056,7 +1056,7 @@ FROM public.property_media_cleanup_queue;
 
 
 -- =============================================================================
--- SECTION 8 — AGENT VERIFICATION (MIGRATION 0007)
+-- SECTION 8 - AGENT VERIFICATION (MIGRATION 0007)
 -- =============================================================================
 
 -- ---------------------------------------------------------------------------
@@ -1069,7 +1069,7 @@ SELECT
       WHERE table_schema = 'public'
         AND table_name   = 'agent_verification_applications'
     ) THEN 'EXISTS'
-    ELSE 'MISSING — confirmed root cause of PGRST205'
+    ELSE 'MISSING - confirmed root cause of PGRST205'
   END AS agent_verification_applications_status;
 
 
@@ -1229,7 +1229,7 @@ SELECT
 
 
 -- =============================================================================
--- SECTION 9 — SELECTED OBJECT & MIGRATION STATE VERIFICATION MATRIX
+-- SECTION 9 - SELECTED OBJECT & MIGRATION STATE VERIFICATION MATRIX
 -- =============================================================================
 -- SECTION 9a: [UNCONDITIONAL CATALOG MATRIX]
 -- Evaluates selected key database objects, enums, triggers, RPCs, and security
@@ -1251,7 +1251,7 @@ SELECT
   expected.expected_object,
   expected.object_type,
   CASE
-    -- 0001: Enum values check (ordered label comparison in public schema)
+    - 0001: Enum values check (ordered label comparison in public schema)
     WHEN expected.expected_object = 'public.listing_type' THEN (
       SELECT CASE
         WHEN NOT EXISTS (
@@ -1343,7 +1343,7 @@ SELECT
       END
     )
 
-    -- 0001: Tables (existence verified; full column/constraint inventory audited in Section 2)
+    - 0001: Tables (existence verified; full column/constraint inventory audited in Section 2)
     WHEN expected.expected_object IN (
       'public.profiles', 'public.agent_profiles', 'public.agent_verifications',
       'public.properties', 'public.property_images', 'public.property_disclosures',
@@ -1356,7 +1356,7 @@ SELECT
       END
     )
 
-    -- 0002: Columns on agent_profiles
+    - 0002: Columns on agent_profiles
     WHEN expected.expected_object = 'agent_profiles.display_name' THEN (
       SELECT CASE
         WHEN EXISTS (
@@ -1388,7 +1388,7 @@ SELECT
       END
     )
 
-    -- 0003: Private schema
+    - 0003: Private schema
     WHEN expected.expected_object = 'private schema' THEN (
       SELECT CASE
         WHEN EXISTS (
@@ -1398,7 +1398,7 @@ SELECT
       END
     )
 
-    -- 0003: Functions
+    - 0003: Functions
     WHEN expected.expected_object IN (
       'private.is_agent_owner',
       'private.is_property_agent',
@@ -1426,7 +1426,7 @@ SELECT
       END
     )
 
-    -- 0004: Handle new user trigger function
+    - 0004: Handle new user trigger function
     WHEN expected.expected_object = 'public.handle_new_user' THEN (
       SELECT CASE
         WHEN NOT EXISTS (
@@ -1445,7 +1445,7 @@ SELECT
       END
     )
 
-    -- 0004: Trigger on auth.users
+    - 0004: Trigger on auth.users
     WHEN expected.expected_object = 'trigger.on_auth_user_created' THEN (
       SELECT CASE
         WHEN EXISTS (
@@ -1469,7 +1469,7 @@ SELECT
       END
     )
 
-    -- 0005: Property documents visibility column & check constraint
+    - 0005: Property documents visibility column & check constraint
     WHEN expected.expected_object = 'property_documents.visibility' THEN (
       SELECT CASE
         WHEN NOT EXISTS (
@@ -1509,7 +1509,7 @@ SELECT
       END
     )
 
-    -- 0005: Cleanup queue table
+    - 0005: Cleanup queue table
     WHEN expected.expected_object = 'public.property_media_cleanup_queue' THEN (
       SELECT CASE
         WHEN to_regclass('public.property_media_cleanup_queue') IS NOT NULL THEN 'NOT VERIFIABLE'
@@ -1519,7 +1519,7 @@ SELECT
 
 -- (Storage bucket row checks moved to conditional Section 9b to guarantee Section 9a is 100% catalog-only)
 
-    -- 0005: Validation and cleanup trigger functions
+    - 0005: Validation and cleanup trigger functions
     WHEN expected.expected_object IN (
       'private.validate_property_image_storage_path',
       'private.validate_property_document_storage_path'
@@ -1559,7 +1559,7 @@ SELECT
       END
     )
 
-    -- 0005: Triggers on property_images and property_documents
+    - 0005: Triggers on property_images and property_documents
     WHEN expected.expected_object = 'trigger.propvault_validate_property_image_storage_path' THEN (
       SELECT CASE
         WHEN EXISTS (
@@ -1649,7 +1649,7 @@ SELECT
       END
     )
 
-    -- 0005: Storage Policies (Active Read Policies)
+    - 0005: Storage Policies (Active Read Policies)
     WHEN expected.expected_object = 'policy.storage.Propvault agents can view property images' THEN (
       SELECT CASE
         WHEN EXISTS (
@@ -1657,7 +1657,7 @@ SELECT
           WHERE schemaname = 'storage' AND tablename = 'objects'
             AND policyname = 'Propvault agents can view property images'
             AND cmd = 'SELECT'
-        ) THEN 'EXISTS — name/command match only; security expression requires manual review via Section 5g/6d'
+        ) THEN 'EXISTS - name/command match only; security expression requires manual review via Section 5g/6d'
         ELSE 'MISSING'
       END
     )
@@ -1668,7 +1668,7 @@ SELECT
           WHERE schemaname = 'storage' AND tablename = 'objects'
             AND policyname = 'Propvault agents can view property documents'
             AND cmd = 'SELECT'
-        ) THEN 'EXISTS — name/command match only; security expression requires manual review via Section 5g/6d'
+        ) THEN 'EXISTS - name/command match only; security expression requires manual review via Section 5g/6d'
         ELSE 'MISSING'
       END
     )
@@ -1679,7 +1679,7 @@ SELECT
           WHERE schemaname = 'storage' AND tablename = 'objects'
             AND policyname = 'Propvault public images for published properties'
             AND cmd = 'SELECT'
-        ) THEN 'EXISTS — name/command match only; security expression requires manual review via Section 5g/6d'
+        ) THEN 'EXISTS - name/command match only; security expression requires manual review via Section 5g/6d'
         ELSE 'MISSING'
       END
     )
@@ -1690,12 +1690,12 @@ SELECT
           WHERE schemaname = 'storage' AND tablename = 'objects'
             AND policyname = 'Propvault public documents for verified properties'
             AND cmd = 'SELECT'
-        ) THEN 'EXISTS — name/command match only; security expression requires manual review via Section 5g/6d'
+        ) THEN 'EXISTS - name/command match only; security expression requires manual review via Section 5g/6d'
         ELSE 'MISSING'
       END
     )
 
-    -- 0006: Verified agent write policies on public.properties
+    - 0006: Verified agent write policies on public.properties
     WHEN expected.expected_object = 'policy.properties.Agents can create draft properties' THEN (
       SELECT CASE
         WHEN NOT EXISTS (
@@ -1751,7 +1751,7 @@ SELECT
       END
     )
 
-    -- 0007: Tables
+    - 0007: Tables
     WHEN expected.expected_object IN (
       'public.agent_verification_applications',
       'private.propvault_admin_memberships',
@@ -1763,7 +1763,7 @@ SELECT
       END
     )
 
-    -- 0007: Public RPCs
+    - 0007: Public RPCs
     WHEN expected.expected_object IN (
       'rpc.submit_agent_verification_application',
       'rpc.admin_list_pending_agent_applications',
@@ -1790,7 +1790,7 @@ SELECT
       END
     )
 
-    -- 0007: Private Functions
+    - 0007: Private Functions
     WHEN expected.expected_object = 'private.is_propvault_admin' THEN (
       SELECT CASE
         WHEN NOT EXISTS (
@@ -1825,7 +1825,7 @@ SELECT
       END
     )
 
-    -- 0007: Decision table trigger
+    - 0007: Decision table trigger
     WHEN expected.expected_object = 'trigger.prevent_decision_mutation' THEN (
       SELECT CASE
         WHEN EXISTS (
@@ -1849,7 +1849,7 @@ SELECT
       END
     )
 
-    -- 0007: Policy on public.agent_verification_applications
+    - 0007: Policy on public.agent_verification_applications
     WHEN expected.expected_object = 'policy.agent_verification_applications.view_own' THEN (
       SELECT CASE
         WHEN EXISTS (
@@ -1858,7 +1858,7 @@ SELECT
             AND tablename = 'agent_verification_applications'
             AND policyname = 'Agents can view their own verification applications'
             AND cmd = 'SELECT'
-        ) THEN 'EXISTS — name/command match only; security expression requires manual review via Section 5b/8j'
+        ) THEN 'EXISTS - name/command match only; security expression requires manual review via Section 5b/8j'
         ELSE 'MISSING'
       END
     )
@@ -1867,7 +1867,7 @@ SELECT
   END AS status,
   expected.audit_detail
 FROM (VALUES
-  -- 0001
+  - 0001
   ('0001', 'public.listing_type',                      'ENUM',           'Verifies exact enum labels (SALE, RENT, BOTH) in public schema'),
   ('0001', 'public.property_status',                   'ENUM',           'Verifies exact enum labels (DRAFT, PUBLISHED, ARCHIVED) in public schema'),
   ('0001', 'public.disclosure_status',                 'ENUM',           'Verifies exact enum labels (DRAFT, SUBMITTED, VERIFIED, REJECTED) in public schema'),
@@ -1885,10 +1885,10 @@ FROM (VALUES
   ('0001', 'public.occupancy_records',                 'TABLE',          'Table existence verified; column and constraint details audited in Section 2b'),
   ('0001', 'public.property_documents',                'TABLE',          'Table existence verified; column and constraint details audited in Section 2b'),
   ('0001', 'public.rental_details',                    'TABLE',          'Table existence verified; column and constraint details audited in Section 2b'),
-  -- 0002
+  - 0002
   ('0002', 'agent_profiles.display_name',              'COLUMN',         'Verifies column exists and data_type is text'),
   ('0002', 'agent_profiles.avatar_url',                'COLUMN',         'Verifies column exists and data_type is text'),
-  -- 0003
+  - 0003
   ('0003', 'private schema',                           'SCHEMA',         'Verifies schema existence in information_schema.schemata'),
   ('0003', 'private.is_agent_owner',                   'FUNCTION',       'Verifies SECURITY DEFINER and empty search_path; function body audited in Section 3b'),
   ('0003', 'private.is_property_agent',                'FUNCTION',       'Verifies SECURITY DEFINER and empty search_path; function body audited in Section 3b'),
@@ -1896,10 +1896,10 @@ FROM (VALUES
   ('0003', 'private.is_public_property',               'FUNCTION',       'Verifies SECURITY DEFINER and empty search_path; function body audited in Section 3b'),
   ('0003', 'private.has_verified_disclosure',          'FUNCTION',       'Verifies SECURITY DEFINER and empty search_path; function body audited in Section 3b'),
   ('0003', 'private.can_publish_property',             'FUNCTION',       'Verifies SECURITY DEFINER and empty search_path; function body audited in Section 3b'),
-  -- 0004
+  - 0004
   ('0004', 'public.handle_new_user',                   'FUNCTION',       'Verifies SECURITY DEFINER and empty search_path; function body audited in Section 3b'),
   ('0004', 'trigger.on_auth_user_created',             'TRIGGER',        'Verifies trigger on auth.users executing public.handle_new_user'),
-  -- 0005
+  - 0005
   ('0005', 'property_documents.visibility',            'COLUMN',         'Verifies text type, NOT NULL, DEFAULT PRIVATE, and check constraint'),
   ('0005', 'public.property_media_cleanup_queue',      'TABLE',          'Table existence verified; column details audited in Section 2b/7e'),
 
@@ -1914,11 +1914,11 @@ FROM (VALUES
   ('0005', 'policy.storage.Propvault agents can view property documents',     'RLS POLICY', 'Verifies policy exists on storage.objects with expected command; security expressions must be reviewed in Section 5g/6d'),
   ('0005', 'policy.storage.Propvault public images for published properties',  'RLS POLICY', 'Verifies policy exists on storage.objects with expected command; security expressions must be reviewed in Section 5g/6d'),
   ('0005', 'policy.storage.Propvault public documents for verified properties','RLS POLICY', 'Verifies policy exists on storage.objects with expected command; security expressions must be reviewed in Section 5g/6d'),
-  -- 0006
+  - 0006
   ('0006', 'policy.properties.Agents can create draft properties',          'RLS POLICY', 'Verifies INSERT, authenticated role, and is_verified_agent gate; full expression audited in Section 5b'),
   ('0006', 'policy.properties.Agents can update their own properties',      'RLS POLICY', 'Verifies UPDATE, authenticated role, and is_verified_agent gate; full expression audited in Section 5b'),
   ('0006', 'policy.properties.Agents can delete non-published properties', 'RLS POLICY', 'Verifies DELETE, authenticated role, and is_verified_agent gate; full expression audited in Section 5b'),
-  -- 0007
+  - 0007
   ('0007', 'public.agent_verification_applications',   'TABLE',          'Table existence verified; column details audited in Section 2b/8b'),
   ('0007', 'private.propvault_admin_memberships',      'TABLE',          'Table existence verified; column details audited in Section 2b/8e'),
   ('0007', 'private.agent_verification_decisions',     'TABLE',          'Table existence verified; column details audited in Section 2b/8g'),
@@ -1939,7 +1939,7 @@ ORDER BY expected.migration, expected.object_type, expected.expected_object;
 -- 9b. [CONDITIONAL] Storage Buckets Configuration Matrix
 -- PREREQUISITES:
 --   1. Section 6a Step 1 confirms storage.buckets is 'PRESENT'.
---   2. Section 6a Step 2 returns 'READY — all referenced storage.buckets columns confirmed'.
+--   2. Section 6a Step 2 returns 'READY - all referenced storage.buckets columns confirmed'.
 -- If storage.buckets is absent or columns differ, SKIP this query entirely.
 -- Separated from Section 9a to prevent unresolved-relation parse errors.
 -- ---------------------------------------------------------------------------
@@ -1989,7 +1989,7 @@ ORDER BY expected.expected_object;
 
 
 -- =============================================================================
--- SECTION 10 — UNEXPECTED OBJECTS DETECTION
+-- SECTION 10 - UNEXPECTED OBJECTS DETECTION
 -- =============================================================================
 
 -- ---------------------------------------------------------------------------
@@ -1999,7 +1999,7 @@ ORDER BY expected.expected_object;
 SELECT
   table_schema,
   table_name,
-  'UNEXPECTED — not in expected post-migration schema' AS classification
+  'UNEXPECTED - not in expected post-migration schema' AS classification
 FROM information_schema.tables
 WHERE table_schema IN ('public', 'private')
   AND table_type = 'BASE TABLE'
@@ -2030,7 +2030,7 @@ ORDER BY table_schema, table_name;
 SELECT
   n.nspname   AS schema_name,
   p.proname   AS function_name,
-  'UNEXPECTED — not in expected post-migration function set' AS classification
+  'UNEXPECTED - not in expected post-migration function set' AS classification
 FROM pg_proc      p
 JOIN pg_namespace n ON n.oid = p.pronamespace
 WHERE n.nspname = 'private'
@@ -2057,7 +2057,7 @@ SELECT
   policyname,
   cmd,
   roles,
-  'UNEXPECTED — does not start with ''Propvault'' prefix' AS classification
+  'UNEXPECTED - does not start with ''Propvault'' prefix' AS classification
 FROM pg_policies
 WHERE schemaname = 'storage'
   AND tablename  = 'objects'
@@ -2074,7 +2074,7 @@ SELECT
   policyname,
   cmd,
   roles,
-  'UNEXPECTED — this write policy should have been dropped by migration 0005' AS classification
+  'UNEXPECTED - this write policy should have been dropped by migration 0005' AS classification
 FROM pg_policies
 WHERE schemaname = 'storage'
   AND tablename  = 'objects'
@@ -2088,7 +2088,7 @@ ORDER BY policyname;
 
 
 -- =============================================================================
--- SECTION 11 — PROPERTY-LEVEL DATA COUNTS
+-- SECTION 11 - PROPERTY-LEVEL DATA COUNTS
 -- =============================================================================
 -- Each data count query in this section is preceded by an unconditional catalog
 -- check verifying that BOTH the target table and all referenced columns exist.
