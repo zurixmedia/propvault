@@ -21,14 +21,14 @@
 --     storage.objects require the Supabase storage schema and tables to exist.
 --     Section 6a explicitly checks the system catalog for their existence.
 --     Sections: 1a, 1b, 2a-2g, 3a-3c, 4a, 5a-5g, 6a-6g, 7a, 7e (Steps 1 & 2),
---               8a, 8b, 8d, 8e (Step 1), 8f, 8g (Step 1), 8h, 8i, 8j, 9, 10a-10d.
+--               7f (Step 1), 8a, 8b, 8d, 8e (Step 1), 8f, 8g (Step 1), 8h, 8i, 8j, 9, 10a-10d.
 --
 --   [GROUP B — CONDITIONAL DATA ROW AUDITS]:
 --     Queries data rows directly from application tables. Every query in
 --     Group B is explicitly tagged with the required prerequisite.
 --     ONLY run a Group B query if its corresponding Group A check returned 'EXISTS'
 --     AND any specified column prerequisites are confirmed.
---     Sections: 1c, 7b, 7c, 7d, 7e (Step 3), 7f, 8c, 8e (Step 2), 8g (Step 2), 11a-11e.
+--     Sections: 1c, 7b, 7c, 7d, 7e (Step 3), 7f (Step 2), 8c, 8e (Step 2), 8g (Step 2), 11a-11e.
 --
 -- =============================================================================
 
@@ -443,13 +443,13 @@ SELECT
       THEN 'MISSING_VERIFIED_AGENT_CHECK (Migration 0006 not applied)'
     WHEN exp.expected_table = 'properties'
      AND (coalesce(pol.qual, '') || ' ' || coalesce(pol.with_check, '')) ILIKE '%is_verified_agent%'
-      THEN 'READY_FOR_0007 (0006 verified property policy)'
+      THEN 'PREFLIGHT_PASS: verified-agent check detected (verify full expression in actual_using_expression/actual_with_check_expression)'
     WHEN exp.expected_table <> 'properties'
      AND (coalesce(pol.qual, '') || ' ' || coalesce(pol.with_check, '')) ILIKE '%is_verified_agent%'
-      THEN 'POST_0007_APPLIED (already upgraded to verified agent)'
+      THEN 'POST_0007_DETECTED: verified-agent check detected (verify full expression in actual_using_expression/actual_with_check_expression)'
     WHEN exp.expected_table <> 'properties'
      AND (coalesce(pol.qual, '') || ' ' || coalesce(pol.with_check, '')) ILIKE '%is_property_agent%'
-      THEN 'PRE_0007_READY (Stage 3 owner-only policy)'
+      THEN 'PRE_0007_PASS: Stage 3 owner check detected (verify full expression in actual_using_expression/actual_with_check_expression)'
     ELSE 'DIFFERENT_EXPRESSION'
   END AS preflight_status,
   pol.cmd            AS actual_cmd,
@@ -921,11 +921,31 @@ ORDER BY bucket_id, reason;
 
 
 -- ---------------------------------------------------------------------------
--- 7f. [CONDITIONAL] Check for orphaned cleanup queue entries
--- PREREQUISITE: Run ONLY if Section 7e Step 1 returns 'EXISTS' AND Section 7e
--- Step 2 confirms BOTH 'property_id' and 'agent_id' columns exist.
--- If either column is missing, SKIP this query entirely.
+-- 7f. property_media_cleanup_queue orphan entry audit
 -- ---------------------------------------------------------------------------
+
+-- Step 1: [UNCONDITIONAL] Verify table and required FK columns exist
+SELECT
+  'public.property_media_cleanup_queue' AS target_table,
+  CASE
+    WHEN NOT EXISTS (
+      SELECT 1 FROM information_schema.tables
+      WHERE table_schema = 'public' AND table_name = 'property_media_cleanup_queue'
+    ) THEN 'MISSING_TABLE'
+    WHEN NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'property_media_cleanup_queue' AND column_name = 'property_id'
+    ) THEN 'MISSING_COLUMN_property_id'
+    WHEN NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'property_media_cleanup_queue' AND column_name = 'agent_id'
+    ) THEN 'MISSING_COLUMN_agent_id'
+    ELSE 'READY — table and required columns confirmed'
+  END AS status;
+
+-- Step 2: [CONDITIONAL] Check for orphaned cleanup queue entries
+-- PREREQUISITE: Run ONLY if Step 1 returns 'READY — table and required columns confirmed'.
+-- If Step 1 returns MISSING_TABLE or missing column, SKIP this query.
 SELECT
   COUNT(*) FILTER (WHERE property_id IS NULL) AS orphaned_property_fk,
   COUNT(*) FILTER (WHERE agent_id    IS NULL) AS orphaned_agent_fk,
@@ -1101,7 +1121,7 @@ SELECT
         AND tablename  = 'agent_verification_applications'
         AND policyname = 'Agents can view their own verification applications'
         AND cmd = 'SELECT'
-    ) THEN 'MATCH'
+    ) THEN 'EXISTS_BY_NAME_AND_CMD (existence-only; verify expression in Section 5b)'
     ELSE 'MISSING'
   END AS status;
 
@@ -1768,7 +1788,7 @@ SELECT
             AND tablename = 'agent_verification_applications'
             AND policyname = 'Agents can view their own verification applications'
             AND cmd = 'SELECT'
-        ) THEN 'MATCH'
+        ) THEN 'EXISTS — name/command match only; security expression requires manual review via Section 5b/8j'
         ELSE 'MISSING'
       END
     )
