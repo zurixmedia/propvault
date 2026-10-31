@@ -893,7 +893,7 @@ SELECT
 SELECT
   COUNT(*) AS total_image_records,
   COUNT(*) FILTER (WHERE p.id IS NOT NULL) AS records_with_matching_property,
-  COUNT(*) FILTER (WHERE p.id IS NULL)     AS records_without_matching_property, - ORPHANS
+  COUNT(*) FILTER (WHERE p.id IS NULL)     AS records_without_matching_property, -- ORPHANS
   COUNT(*) FILTER (
     WHERE pi.storage_path IS NULL
        OR pi.storage_path !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$'
@@ -951,7 +951,7 @@ SELECT
 SELECT
   COUNT(*) AS total_document_records,
   COUNT(*) FILTER (WHERE p.id IS NOT NULL) AS records_with_matching_property,
-  COUNT(*) FILTER (WHERE p.id IS NULL)     AS records_without_matching_property, - ORPHANS
+  COUNT(*) FILTER (WHERE p.id IS NULL)     AS records_without_matching_property, -- ORPHANS
   COUNT(*) FILTER (
     WHERE pd.storage_path IS NULL
        OR pd.storage_path !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.pdf$'
