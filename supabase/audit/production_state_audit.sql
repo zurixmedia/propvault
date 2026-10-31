@@ -20,14 +20,15 @@
 --     NOTE ON STORAGE RELATIONS: Direct queries to storage.buckets and
 --     storage.objects require the Supabase storage schema and tables to exist.
 --     Section 6a explicitly checks the system catalog for their existence.
---     Sections: 1a, 2a-2g, 3a-3c, 4a, 5a-5g, 6a-6g, 7a, 7e (Steps 1 & 2),
+--     Sections: 1a, 1b, 2a-2g, 3a-3c, 4a, 5a-5g, 6a-6g, 7a, 7e (Steps 1 & 2),
 --               8a, 8b, 8d, 8e (Step 1), 8f, 8g (Step 1), 8h, 8i, 8j, 9, 10a-10d.
 --
 --   [GROUP B — CONDITIONAL DATA ROW AUDITS]:
 --     Queries data rows directly from application tables. Every query in
 --     Group B is explicitly tagged with the required prerequisite.
---     ONLY run a Group B query if its corresponding Group A check returned 'EXISTS'.
---     Sections: 1b, 7b, 7c, 7d, 7e (Step 3), 7f, 8c, 8e (Step 2), 8g (Step 2), 11a-11e.
+--     ONLY run a Group B query if its corresponding Group A check returned 'EXISTS'
+--     AND any specified column prerequisites are confirmed.
+--     Sections: 1c, 7b, 7c, 7d, 7e (Step 3), 7f, 8c, 8e (Step 2), 8g (Step 2), 11a-11e.
 --
 -- =============================================================================
 
@@ -54,9 +55,26 @@ SELECT
 
 
 -- ---------------------------------------------------------------------------
--- 1b. [CONDITIONAL] Retrieve recorded migration versions
--- PREREQUISITE: Run ONLY if Section 1a returns 'EXISTS'.
--- If Section 1a returns 'MISSING', SKIP this query entirely.
+-- 1b. [UNCONDITIONAL] Inspect columns of supabase_migrations.schema_migrations
+-- Returns confirmed columns if the table exists (returns 0 rows if missing).
+-- Inspect this output before running Section 1c.
+-- ---------------------------------------------------------------------------
+SELECT
+  column_name,
+  data_type,
+  ordinal_position
+FROM information_schema.columns
+WHERE table_schema = 'supabase_migrations'
+  AND table_name   = 'schema_migrations'
+ORDER BY ordinal_position;
+
+
+-- ---------------------------------------------------------------------------
+-- 1c. [CONDITIONAL] Retrieve recorded migration versions
+-- PREREQUISITE: Run ONLY if Section 1a returns 'EXISTS' AND Section 1b confirms
+-- the columns 'version', 'name', and 'inserted_at' exist.
+-- If Section 1a returns 'MISSING' or column definitions differ, SKIP this query.
+-- Note: A missing history table does NOT imply migrations were never applied.
 -- ---------------------------------------------------------------------------
 SELECT
   version,
@@ -406,89 +424,70 @@ ORDER BY routine_schema, routine_name, grantee;
 
 -- ---------------------------------------------------------------------------
 -- 5f. [UNCONDITIONAL] Migration 0007 Preflight Write Policy Validation Matrix
--- Migration 0007 requires 3 guarded write policies on public.properties AND
--- 12 related-table write policies across the 6 listing child tables.
+-- Individually evaluates all 3 guarded write policies on public.properties (Migration 0006)
+-- AND all 12 related-table write policies across the 6 listing child tables (Migration 0007).
+-- Explicitly returns actual cmd, roles, qual (USING), and with_check expressions
+-- to permit thorough manual inspection before Stage 7 application.
 -- ---------------------------------------------------------------------------
 SELECT
-  pol.tablename,
-  pol.policyname,
-  pol.cmd,
-  pol.roles,
-  (coalesce(pol.qual, '') || ' ' || coalesce(pol.with_check, '')) ILIKE '%is_verified_agent%' AS has_verified_agent_check,
-  (coalesce(pol.qual, '') || ' ' || coalesce(pol.with_check, '')) ILIKE '%is_property_agent%' AS has_property_agent_check,
+  exp.expected_table,
+  exp.expected_policy,
+  exp.expected_cmd,
+  exp.expected_role,
   CASE
-    -- Properties guarded write policies (must have is_verified_agent)
-    WHEN pol.tablename = 'properties'
-     AND pol.policyname IN (
-       'Agents can create draft properties',
-       'Agents can update their own properties',
-       'Agents can delete non-published properties'
-     )
-     AND pol.cmd IN ('INSERT', 'UPDATE', 'DELETE')
+    WHEN pol.policyname IS NULL THEN 'MISSING'
+    WHEN pol.cmd <> exp.expected_cmd THEN 'DIFFERENT_COMMAND'
+    WHEN NOT (pol.roles @> ARRAY[exp.expected_role::name] AND cardinality(pol.roles) = 1) THEN 'DIFFERENT_ROLES'
+    WHEN exp.expected_table = 'properties'
+     AND (coalesce(pol.qual, '') || ' ' || coalesce(pol.with_check, '')) NOT ILIKE '%is_verified_agent%'
+      THEN 'MISSING_VERIFIED_AGENT_CHECK (Migration 0006 not applied)'
+    WHEN exp.expected_table = 'properties'
      AND (coalesce(pol.qual, '') || ' ' || coalesce(pol.with_check, '')) ILIKE '%is_verified_agent%'
       THEN 'READY_FOR_0007 (0006 verified property policy)'
-
-    -- Related-table write policies
-    WHEN pol.tablename IN (
-       'property_disclosures', 'structural_reports', 'property_issues',
-       'builder_records', 'occupancy_records', 'rental_details'
-     )
-     AND pol.policyname IN (
-       'Agents can create draft disclosures',
-       'Agents can update unverified disclosures',
-       'Agents can delete draft disclosures',
-       'Agents can create structural reports',
-       'Agents can update structural reports',
-       'Agents can delete structural reports',
-       'Agents can manage issues on their properties',
-       'Agents can create builder records',
-       'Agents can update builder records',
-       'Agents can delete builder records',
-       'Agents can manage occupancy records',
-       'Agents can manage rental details'
-     )
+    WHEN exp.expected_table <> 'properties'
      AND (coalesce(pol.qual, '') || ' ' || coalesce(pol.with_check, '')) ILIKE '%is_verified_agent%'
-      THEN 'POST_0007_APPLIED (upgraded to verified agent)'
-
-    WHEN pol.tablename IN (
-       'property_disclosures', 'structural_reports', 'property_issues',
-       'builder_records', 'occupancy_records', 'rental_details'
-     )
-     AND pol.policyname IN (
-       'Agents can create draft disclosures',
-       'Agents can update unverified disclosures',
-       'Agents can delete draft disclosures',
-       'Agents can create structural reports',
-       'Agents can update structural reports',
-       'Agents can delete structural reports',
-       'Agents can manage issues on their properties',
-       'Agents can create builder records',
-       'Agents can update builder records',
-       'Agents can delete builder records',
-       'Agents can manage occupancy records',
-       'Agents can manage rental details'
-     )
+      THEN 'POST_0007_APPLIED (already upgraded to verified agent)'
+    WHEN exp.expected_table <> 'properties'
      AND (coalesce(pol.qual, '') || ' ' || coalesce(pol.with_check, '')) ILIKE '%is_property_agent%'
       THEN 'PRE_0007_READY (Stage 3 owner-only policy)'
-
-    ELSE 'UNEXPECTED_WRITE_POLICY'
-  END AS preflight_status
-FROM pg_policies pol
-WHERE pol.schemaname = 'public'
-  AND (
-    (pol.tablename = 'properties' AND pol.cmd IN ('INSERT', 'UPDATE', 'DELETE'))
-    OR
-    (pol.tablename IN (
-      'property_disclosures', 'structural_reports', 'property_issues',
-      'builder_records', 'occupancy_records', 'rental_details'
-    ) AND pol.cmd IN ('INSERT', 'UPDATE', 'DELETE', 'ALL'))
-  )
-ORDER BY pol.tablename, pol.cmd, pol.policyname;
+    ELSE 'DIFFERENT_EXPRESSION'
+  END AS preflight_status,
+  pol.cmd            AS actual_cmd,
+  pol.roles          AS actual_roles,
+  pol.qual           AS actual_using_expression,
+  pol.with_check     AS actual_with_check_expression
+FROM (
+  VALUES
+    -- 3 Property Write Policies (Migration 0006)
+    ('properties',           'Agents can create draft properties',             'INSERT', 'authenticated'),
+    ('properties',           'Agents can update their own properties',         'UPDATE', 'authenticated'),
+    ('properties',           'Agents can delete non-published properties',      'DELETE', 'authenticated'),
+    -- 12 Child Table Write Policies (Migration 0003 -> upgraded in Migration 0007)
+    ('property_disclosures', 'Agents can create draft disclosures',            'INSERT', 'authenticated'),
+    ('property_disclosures', 'Agents can update unverified disclosures',        'UPDATE', 'authenticated'),
+    ('property_disclosures', 'Agents can delete draft disclosures',            'DELETE', 'authenticated'),
+    ('structural_reports',   'Agents can create structural reports',           'INSERT', 'authenticated'),
+    ('structural_reports',   'Agents can update structural reports',           'UPDATE', 'authenticated'),
+    ('structural_reports',   'Agents can delete structural reports',           'DELETE', 'authenticated'),
+    ('property_issues',      'Agents can manage issues on their properties',   'ALL',    'authenticated'),
+    ('builder_records',      'Agents can create builder records',              'INSERT', 'authenticated'),
+    ('builder_records',      'Agents can update builder records',              'UPDATE', 'authenticated'),
+    ('builder_records',      'Agents can delete builder records',              'DELETE', 'authenticated'),
+    ('occupancy_records',    'Agents can manage occupancy records',            'ALL',    'authenticated'),
+    ('rental_details',       'Agents can manage rental details',               'ALL',    'authenticated')
+) AS exp(expected_table, expected_policy, expected_cmd, expected_role)
+LEFT JOIN pg_policies pol
+  ON pol.schemaname = 'public'
+ AND pol.tablename  = exp.expected_table
+ AND pol.policyname = exp.expected_policy
+ORDER BY exp.expected_table, exp.expected_policy;
 
 
 -- ---------------------------------------------------------------------------
 -- 5g. [UNCONDITIONAL] Migration 0005 Storage Objects Policy Inventory
 -- Audits the 4 active read policies and confirms absence of direct write policies.
+-- NOTE: Name and command matching verifies existence only. The full security
+-- expressions are returned in using_expression and with_check_expression for manual review.
 -- ---------------------------------------------------------------------------
 SELECT
   pol.policyname,
@@ -501,7 +500,7 @@ SELECT
       'Propvault public images for published properties',
       'Propvault public documents for verified properties'
     ) AND pol.cmd = 'SELECT'
-      THEN 'EXPECTED_ACTIVE_READ_POLICY (Migration 0005)'
+      THEN 'EXISTS_BY_NAME_AND_CMD (existence-only check; verify expression in using_expression / with_check_expression)'
     WHEN pol.policyname IN (
       'Propvault agents can upload property images',
       'Propvault agents can remove property images',
@@ -510,7 +509,9 @@ SELECT
     )
       THEN 'LEFTOVER_WRITE_POLICY — should have been dropped by 0005'
     ELSE 'CUSTOM_OR_UNEXPECTED_STORAGE_POLICY'
-  END AS policy_status
+  END AS policy_status,
+  pol.qual        AS using_expression,
+  pol.with_check  AS with_check_expression
 FROM pg_policies pol
 WHERE pol.schemaname = 'storage'
   AND pol.tablename  = 'objects'
@@ -610,14 +611,14 @@ SELECT
   COUNT(*)                        AS total_objects,
   SUM(
     CASE
-      WHEN metadata->>'size' ~ '^[0-9]+$' THEN (metadata->>'size')::bigint
+      WHEN metadata->>'size' ~ '^[0-9]{1,18}$' THEN (metadata->>'size')::bigint
       ELSE 0
     END
   )                               AS total_bytes,
   COUNT(*) FILTER (
     WHERE metadata IS NULL
        OR metadata->>'size' IS NULL
-       OR metadata->>'size' !~ '^[0-9]+$'
+       OR metadata->>'size' !~ '^[0-9]{1,18}$'
   )                               AS malformed_or_missing_size_count,
   COUNT(*) FILTER (
     WHERE metadata IS NULL
@@ -642,7 +643,7 @@ SELECT
   name,
   metadata->>'mimetype' AS mime_type,
   CASE
-    WHEN metadata->>'size' ~ '^[0-9]+$' THEN (metadata->>'size')::bigint
+    WHEN metadata->>'size' ~ '^[0-9]{1,18}$' THEN (metadata->>'size')::bigint
     ELSE NULL
   END                   AS size_bytes,
   -- Migration 0005 Path Structure Check
@@ -669,7 +670,7 @@ SELECT
   END                   AS mime_validation,
   -- Migration 0005 Size Limit Check
   CASE
-    WHEN metadata IS NULL OR metadata->>'size' IS NULL OR metadata->>'size' !~ '^[0-9]+$' THEN 'INVALID: missing size'
+    WHEN metadata IS NULL OR metadata->>'size' IS NULL OR metadata->>'size' !~ '^[0-9]{1,18}$' THEN 'INVALID: missing or malformed size'
     WHEN bucket_id = 'property-images' AND (metadata->>'size')::bigint <= 8388608 THEN 'VALID'
     WHEN bucket_id = 'property-documents' AND (metadata->>'size')::bigint <= 15728640 THEN 'VALID'
     ELSE 'INVALID: exceeds 0005 file size limit'
@@ -713,17 +714,13 @@ SELECT
        )
   )                                      AS invalid_or_null_mime_count,
   COUNT(*) FILTER (
-    WHERE metadata IS NULL
-       OR metadata->>'size' IS NULL
-       OR metadata->>'size' !~ '^[0-9]+$'
-       OR (
-         bucket_id = 'property-images'
-         AND (metadata->>'size')::bigint > 8388608
-       )
-       OR (
-         bucket_id = 'property-documents'
-         AND (metadata->>'size')::bigint > 15728640
-       )
+    WHERE CASE
+      WHEN metadata IS NULL OR metadata->>'size' IS NULL THEN true
+      WHEN metadata->>'size' !~ '^[0-9]{1,18}$' THEN true
+      WHEN bucket_id = 'property-images' AND (metadata->>'size')::bigint > 8388608 THEN true
+      WHEN bucket_id = 'property-documents' AND (metadata->>'size')::bigint > 15728640 THEN true
+      ELSE false
+    END
   )                                      AS invalid_or_oversize_count
 FROM storage.objects
 WHERE bucket_id IN ('property-images', 'property-documents')
@@ -925,7 +922,9 @@ ORDER BY bucket_id, reason;
 
 -- ---------------------------------------------------------------------------
 -- 7f. [CONDITIONAL] Check for orphaned cleanup queue entries
--- PREREQUISITE: Run ONLY if Section 7e Step 1 returns 'EXISTS'.
+-- PREREQUISITE: Run ONLY if Section 7e Step 1 returns 'EXISTS' AND Section 7e
+-- Step 2 confirms BOTH 'property_id' and 'agent_id' columns exist.
+-- If either column is missing, SKIP this query entirely.
 -- ---------------------------------------------------------------------------
 SELECT
   COUNT(*) FILTER (WHERE property_id IS NULL) AS orphaned_property_fk,
@@ -1279,7 +1278,6 @@ SELECT
       'private.is_property_agent',
       'private.is_verified_agent',
       'private.is_public_property',
-      'has_verified_disclosure',
       'private.has_verified_disclosure',
       'private.can_publish_property'
     ) THEN (
@@ -1569,7 +1567,7 @@ SELECT
           WHERE schemaname = 'storage' AND tablename = 'objects'
             AND policyname = 'Propvault agents can view property images'
             AND cmd = 'SELECT'
-        ) THEN 'MATCH'
+        ) THEN 'EXISTS — name/command match only; security expression requires manual review via Section 5g/6d'
         ELSE 'MISSING'
       END
     )
@@ -1580,7 +1578,7 @@ SELECT
           WHERE schemaname = 'storage' AND tablename = 'objects'
             AND policyname = 'Propvault agents can view property documents'
             AND cmd = 'SELECT'
-        ) THEN 'MATCH'
+        ) THEN 'EXISTS — name/command match only; security expression requires manual review via Section 5g/6d'
         ELSE 'MISSING'
       END
     )
@@ -1591,7 +1589,7 @@ SELECT
           WHERE schemaname = 'storage' AND tablename = 'objects'
             AND policyname = 'Propvault public images for published properties'
             AND cmd = 'SELECT'
-        ) THEN 'MATCH'
+        ) THEN 'EXISTS — name/command match only; security expression requires manual review via Section 5g/6d'
         ELSE 'MISSING'
       END
     )
@@ -1602,7 +1600,7 @@ SELECT
           WHERE schemaname = 'storage' AND tablename = 'objects'
             AND policyname = 'Propvault public documents for verified properties'
             AND cmd = 'SELECT'
-        ) THEN 'MATCH'
+        ) THEN 'EXISTS — name/command match only; security expression requires manual review via Section 5g/6d'
         ELSE 'MISSING'
       END
     )
@@ -1823,10 +1821,10 @@ FROM (VALUES
   ('0005', 'trigger.propvault_validate_property_document_storage_path', 'TRIGGER', 'Verifies trigger on public.property_documents executing validate_property_document_storage_path'),
   ('0005', 'trigger.propvault_enqueue_deleted_property_image',          'TRIGGER', 'Verifies trigger on public.property_images executing enqueue_deleted_property_media'),
   ('0005', 'trigger.propvault_enqueue_deleted_property_document',       'TRIGGER', 'Verifies trigger on public.property_documents executing enqueue_deleted_property_media'),
-  ('0005', 'policy.storage.Propvault agents can view property images',        'RLS POLICY', 'Verifies SELECT policy on storage.objects for property-images bucket'),
-  ('0005', 'policy.storage.Propvault agents can view property documents',     'RLS POLICY', 'Verifies SELECT policy on storage.objects for property-documents bucket'),
-  ('0005', 'policy.storage.Propvault public images for published properties',  'RLS POLICY', 'Verifies public SELECT policy on storage.objects for published properties'),
-  ('0005', 'policy.storage.Propvault public documents for verified properties','RLS POLICY', 'Verifies public SELECT policy on storage.objects for explicitly public documents'),
+  ('0005', 'policy.storage.Propvault agents can view property images',        'RLS POLICY', 'Verifies policy exists on storage.objects with expected command; security expressions must be reviewed in Section 5g/6d'),
+  ('0005', 'policy.storage.Propvault agents can view property documents',     'RLS POLICY', 'Verifies policy exists on storage.objects with expected command; security expressions must be reviewed in Section 5g/6d'),
+  ('0005', 'policy.storage.Propvault public images for published properties',  'RLS POLICY', 'Verifies policy exists on storage.objects with expected command; security expressions must be reviewed in Section 5g/6d'),
+  ('0005', 'policy.storage.Propvault public documents for verified properties','RLS POLICY', 'Verifies policy exists on storage.objects with expected command; security expressions must be reviewed in Section 5g/6d'),
   -- 0006
   ('0006', 'policy.properties.Agents can create draft properties',          'RLS POLICY', 'Verifies INSERT, authenticated role, and is_verified_agent gate; full expression audited in Section 5b'),
   ('0006', 'policy.properties.Agents can update their own properties',      'RLS POLICY', 'Verifies UPDATE, authenticated role, and is_verified_agent gate; full expression audited in Section 5b'),
