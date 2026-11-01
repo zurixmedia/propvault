@@ -20,7 +20,7 @@
 --     These queries contain ZERO references to application or Storage data tables.
 --     Safe to execute in a single batch regardless of what application tables or
 --     Storage extensions exist in the production database.
---     Sections: 1a, 1b, 2a-2g, 3a-3c, 4a, 5a-5g, 6a (Steps 1-3), 6d, 7a,
+--     Sections: 1a, 1b (Steps 1 & 2), 2a-2g, 3a-3c, 4a, 5a-5g, 6a (Steps 1-3), 6d, 7a,
 --               7c (Step 1), 7d (Step 1), 7e (Steps 1 & 2), 7f (Step 1),
 --               8a, 8b, 8d, 8e (Step 1), 8f, 8g (Step 1), 8h, 8i, 8j,
 --               9a, 10a-10d, 11a (Step 1), 11b (Step 1), 11c (Step 1),
