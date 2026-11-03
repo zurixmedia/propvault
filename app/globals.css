@@ -9,11 +9,16 @@
   --pv-white: #ffffff;
 
   --pv-gold: #c9a227;
+  --pv-gold-accent: #E1C16E;
   --pv-gold-light: #e4c766;
 
   --pv-green: #2f7d5b;
   --pv-amber: #c58a24;
   --pv-red: #b94a48;
+
+  --pv-brand-green: #1a3d2b;
+  --pv-brand-green-hover: #153324;
+  --pv-brand-green-light: #e8f0ec;
 }
 
 * {

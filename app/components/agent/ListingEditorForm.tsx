@@ -96,11 +96,13 @@ export default function ListingEditorForm({
   initialValues,
   propertyId,
   mode,
+  submitLabel,
 }: {
   action: (state: ListingFormState, formData: FormData) => Promise<ListingFormState>;
   initialValues?: Partial<ListingEditorValues>;
   propertyId?: string;
   mode: "create" | "edit";
+  submitLabel?: string;
 }) {
   const [state, formAction, pending] = useActionState(action, { message: null });
   const values = { ...emptyValues, ...initialValues };

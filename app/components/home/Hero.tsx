@@ -68,7 +68,7 @@ export default function Hero() {
 
         <button
           type="submit"
-          className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#eca13b] px-6 text-sm font-semibold text-[#17272c] transition-[background-color,transform] hover:-translate-y-0.5 hover:bg-[#f2b457] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618] active:translate-y-0 lg:mt-0 lg:min-w-28 lg:w-auto"
+          className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#E1C16E] px-6 text-sm font-semibold text-[#17272c] transition-[background-color,transform] hover:-translate-y-0.5 hover:bg-[#d4b25e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618] active:translate-y-0 lg:mt-0 lg:min-w-28 lg:w-auto"
         >
           <svg className="h-4 w-4 text-[#17272c]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
