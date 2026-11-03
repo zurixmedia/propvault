@@ -2,146 +2,219 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
 
-const primaryLinks = [
-  { label: "Properties", href: "/properties", matches: (path: string) => path === "/properties" || path.startsWith("/properties/") },
-  { label: "Agents", href: "/agents", matches: (path: string) => path === "/agents" || path.startsWith("/agents/") },
-  { label: "How it works", href: "/how-it-works", matches: (path: string) => path === "/how-it-works" || path.startsWith("/how-it-works/") },
-];
+  export default function NavbarMenu({
+    signedIn,
+    listingPath,
+  }: {
+    signedIn: boolean;
+    listingPath: string;
+  }) {
+    const [open, setOpen] = useState(false);
+    const [propertiesDropdown, setPropertiesDropdown] = useState(false);
+    const pathname = usePathname();
+    const signInPath = "/auth/login?next=%2Fagent%2Fonboarding";
 
-const actionClass = "inline-flex min-h-11 items-center justify-center rounded-lg px-4 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]";
+      function closeMenu() {
+        setOpen(false);
+        setPropertiesDropdown(false);
+      }
 
-function PrimaryLinks({
-  mobile = false,
-  enabled = true,
-  onNavigate,
-}: {
-  mobile?: boolean;
-  enabled?: boolean;
-  onNavigate?: () => void;
-}) {
-  const pathname = usePathname();
-  const containerRef = useRef<HTMLDivElement>(null);
-  const linkRefs = useRef<Array<HTMLAnchorElement | null>>([]);
-  const [indicator, setIndicator] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
-  const activeIndex = primaryLinks.findIndex((link) => link.matches(pathname));
-
-  useLayoutEffect(() => {
-    if (!enabled || activeIndex < 0) return;
-
-    const container = containerRef.current;
-    const activeLink = linkRefs.current[activeIndex];
-    if (!container || !activeLink) return;
-
-    const updateIndicator = () => {
-      if (activeLink.offsetWidth === 0) return;
-      const containerRect = container.getBoundingClientRect();
-      const linkRect = activeLink.getBoundingClientRect();
-      setIndicator({
-        x: linkRect.left - containerRect.left,
-        y: linkRect.top - containerRect.top,
-        width: linkRect.width,
-        height: linkRect.height,
-      });
-    };
-
-    updateIndicator();
-    window.addEventListener("resize", updateIndicator);
-    const observer = new ResizeObserver(updateIndicator);
-    observer.observe(container);
-    observer.observe(activeLink);
-
-    return () => {
-      window.removeEventListener("resize", updateIndicator);
-      observer.disconnect();
-    };
-  }, [activeIndex, enabled]);
-
-  return (
-    <div ref={containerRef} className={`relative ${mobile ? "grid gap-1" : "inline-flex items-center gap-x-7"}`}>
-      {indicator && enabled && activeIndex >= 0 && (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute left-0 top-0 z-0 rounded-full border border-[#ddd8ce]/90 bg-white/60 shadow-[0_4px_14px_rgba(11,31,38,0.08),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-md transition-[transform,width,height] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
-          style={{
-            width: indicator.width,
-            height: indicator.height,
-            transform: `translate3d(${indicator.x}px, ${indicator.y}px, 0)`,
-          }}
-        />
-      )}
-      {primaryLinks.map((link, index) => {
-        const active = index === activeIndex;
-        return (
-          <Link
-            key={link.href}
-            ref={(node) => { linkRefs.current[index] = node; }}
-            href={link.href}
-            onClick={onNavigate}
-            aria-current={active ? "page" : undefined}
-            className={`relative z-10 inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium transition-colors hover:text-[#806316] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618] ${mobile ? "w-full" : ""} ${active ? "text-[#17343a]" : "text-[#344a50]"}`}
-          >
-            {link.label}
-          </Link>
-        );
-      })}
-    </div>
-  );
-}
-
-export default function NavbarMenu({ signedIn, listingPath }: { signedIn: boolean; listingPath: string }) {
-  const [open, setOpen] = useState(false);
-  const signInPath = "/auth/login?next=%2Fagent%2Fonboarding";
-
-  function closeMenu() {
-    setOpen(false);
-  }
-
-  return (
+    return (
     <>
-      <div className="hidden lg:block">
-        <PrimaryLinks />
-      </div>
+              {/* Desktop Navigation Links */}
+              <div className="hidden items-center gap-7 lg:flex">
+                {/* Properties with dropdown indicator */}
+                <div
+                  className="relative"
+                  onMouseEnter={() => setPropertiesDropdown(true)}
+                  onMouseLeave={() => setPropertiesDropdown(false)}
+                >
+                  <Link
+                    href="/properties"
+                    className={`inline-flex items-center gap-1.5 text-[15px] font-medium transition-colors hover:text-[#0b1f26] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E1C16E] ${pathname.startsWith("/properties") ? "font-semibold text-[#0b1f26]" : "text-[#344a50]"
+                      }`}
+                  >
+                    Properties
+                    <svg
+                      className={`h-4 w-4 transition-transform ${propertiesDropdown ? "rotate-180" : ""}`}
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="m19 9-7 7-7-7" />
+                    </svg>
+                  </Link>
 
-      <div className="hidden items-center gap-2 lg:flex">
-        {signedIn ? (
-          <>
-            <Link href="/account" className={`${actionClass} text-[#344a50] hover:bg-[#f0ede5]`}>My account</Link>
-            <Link href={listingPath} className={`${actionClass} bg-[#0b1f26] text-white hover:bg-[#183b44]`}>List a property</Link>
-          </>
-        ) : (
-          <>
-            <Link href={signInPath} className={`${actionClass} text-[#344a50] hover:bg-[#f0ede5]`}>Sign in</Link>
-            <Link href={listingPath} className={`${actionClass} bg-[#0b1f26] text-white hover:bg-[#183b44]`}>List a property</Link>
-          </>
-        )}
-      </div>
+                {/* Properties Dropdown Menu */}
+                {propertiesDropdown && (
+                  <div className="absolute left-0 top-full pt-2">
+                    <div className="w-48 rounded-2xl border border-[#e8e4db] bg-white p-2 shadow-xl shadow-black/5">
+                      <Link
+                        href="/properties"
+                        onClick={() => setPropertiesDropdown(false)}
+                        className="block rounded-xl px-3 py-2 text-sm font-medium text-[#263c42] hover:bg-[#faf8f2] hover:text-[#0b1f26]"
+                      >
+                        All Properties
+                      </Link>
+                      <Link
+                        href="/properties?type=SALE"
+                        onClick={() => setPropertiesDropdown(false)}
+                        className="block rounded-xl px-3 py-2 text-sm font-medium text-[#263c42] hover:bg-[#faf8f2] hover:text-[#0b1f26]"
+                      >
+                        For Sale
+                      </Link>
+                      <Link
+                        href="/properties?type=RENT"
+                        onClick={() => setPropertiesDropdown(false)}
+                        className="block rounded-xl px-3 py-2 text-sm font-medium text-[#263c42] hover:bg-[#faf8f2] hover:text-[#0b1f26]"
+                      >
+                        For Rent
+                      </Link>
+                    </div>
+                  </div>
+                )}
+              </div>
 
-      <button
-        type="button"
-        className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#ddd8ce] text-[#0b1f26] transition-colors hover:bg-[#f0ede5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618] lg:hidden"
-        aria-label={open ? "Close navigation menu" : "Open navigation menu"}
-        aria-expanded={open}
-        aria-controls="mobile-primary-menu"
-        onClick={() => setOpen((current) => !current)}
-      >
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="h-6 w-6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-          {open ? <path d="m6 6 12 12M18 6 6 18" /> : <path d="M4 6h16M4 12h16M4 18h16" />}
-        </svg>
-      </button>
+              {/* Auctions */}
+              <Link
+                href="/properties?tab=auctions"
+                className="text-[15px] font-medium text-[#344a50] transition-colors hover:text-[#0b1f26] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E1C16E]"
+              >
+                Auctions
+              </Link>
 
-      <div id="mobile-primary-menu" className={`${open ? "grid" : "hidden"} basis-full gap-1 border-t border-[#e6e1d7] pt-3 lg:hidden`}>
-        <PrimaryLinks mobile enabled={open} onNavigate={closeMenu} />
-        <div className="mt-2 flex flex-wrap gap-2 border-t border-[#e6e1d7] pt-3">
-          {signedIn ? (
-            <Link href="/account" onClick={closeMenu} className={`${actionClass} border border-[#ddd8ce] text-[#344a50] hover:bg-[#f0ede5]`}>My account</Link>
-          ) : (
-            <Link href={signInPath} onClick={closeMenu} className={`${actionClass} border border-[#ddd8ce] text-[#344a50] hover:bg-[#f0ede5]`}>Sign in</Link>
-          )}
-          <Link href={listingPath} onClick={closeMenu} className={`${actionClass} bg-[#0b1f26] text-white hover:bg-[#183b44]`}>List a property</Link>
-        </div>
-      </div>
-    </>
-  );
+                  {/* About (mapped to how-it-works or about section) */}
+                  <Link
+                    href="/how-it-works"
+                    className="text-[15px] font-medium text-[#344a50] transition-colors hover:text-[#0b1f26] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E1C16E]"
+                  >
+                    About
+                  </Link>
+
+                  {/* Contact */}
+                  <Link
+                    href="/agents"
+                    className="text-[15px] font-medium text-[#344a50] transition-colors hover:text-[#0b1f26] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E1C16E]"
+                  >
+                    Contact
+                  </Link>
+                </div>
+
+                  {/* Desktop Auth & CTAs matching reference */}
+                  <div className="hidden items-center gap-3 lg:flex">
+                    {signedIn ? (
+          <Link
+            href="/account"
+            className="inline-flex min-h-10 items-center justify-center rounded-full px-5 text-sm font-medium text-[#263c42] transition-colors hover:bg-[#f4f2ea] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E1C16E]"
+          >
+            My Account
+          </Link>
+                    ) : (
+          <Link
+            href={signInPath}
+            className="inline-flex min-h-10 items-center justify-center rounded-full border border-[#e4ded4] bg-white px-5 text-sm font-semibold text-[#17272c] transition-colors hover:bg-[#fbf9f4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E1C16E]"
+          >
+            Sign In
+          </Link>
+                    )}
+
+                    {/* Gold List a property button with right-facing arrow */}
+                    <Link
+                      href={listingPath}
+                      className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full bg-[#E1C16E] px-5 text-sm font-semibold text-[#17272c] shadow-[0_2px_8px_rgba(225,193,110,0.3)] transition-all hover:bg-[#d6b45e] hover:shadow-[0_4px_12px_rgba(225,193,110,0.4)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b1f26] active:scale-[0.98]"
+                    >
+                      <span>List a property</span>
+                      <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M9 5l7 7-7 7" />
+                      </svg>
+                    </Link>
+                  </div>
+
+                  {/* Mobile Menu Toggle Button */}
+                  <button
+                    type="button"
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#e4ded4] text-[#0b1f26] transition-colors hover:bg-[#f4f2ea] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E1C16E] lg:hidden"
+                    aria-label={open ? "Close navigation menu" : "Open navigation menu"}
+                    aria-expanded={open}
+                    aria-controls="mobile-primary-menu"
+                    onClick={() => setOpen((current) => !current)}
+                  >
+                      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="h-5 w-5" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                        {open ? <path d="m6 6 12 12M18 6 6 18" /> : <path d="M4 6h16M4 12h16M4 18h16" />}
+                      </svg>
+                  </button>
+
+                      {/* Mobile Drawer */}
+                      {open && (
+                        <div
+                          id="mobile-primary-menu"
+                          className="absolute left-3 right-3 top-full mt-2 rounded-3xl border border-white/80 bg-white/95 p-5 shadow-2xl backdrop-blur-xl lg:hidden"
+                        >
+                          <div className="flex flex-col gap-3">
+                            <Link
+                              href="/properties"
+                              onClick={closeMenu}
+                              className="rounded-xl px-3 py-2 text-base font-medium text-[#263c42] hover:bg-[#faf8f2]"
+                            >
+                              Properties
+                            </Link>
+                            <Link
+                              href="/properties?tab=auctions"
+                              onClick={closeMenu}
+                              className="rounded-xl px-3 py-2 text-base font-medium text-[#263c42] hover:bg-[#faf8f2]"
+                            >
+                              Auctions
+                            </Link>
+                            <Link
+                              href="/how-it-works"
+                              onClick={closeMenu}
+                              className="rounded-xl px-3 py-2 text-base font-medium text-[#263c42] hover:bg-[#faf8f2]"
+                            >
+                              About
+                            </Link>
+                            <Link
+                              href="/agents"
+                              onClick={closeMenu}
+                              className="rounded-xl px-3 py-2 text-base font-medium text-[#263c42] hover:bg-[#faf8f2]"
+                            >
+                              Contact
+                            </Link>
+
+                            <div className="mt-2 flex flex-col gap-2.5 border-t border-[#ece7de] pt-4">
+                              {signedIn ? (
+                                <Link
+                                  href="/account"
+                                  onClick={closeMenu}
+                                  className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#ddd8ce] text-sm font-semibold text-[#263c42]"
+                                >
+                                  My Account
+                                </Link>
+                              ) : (
+                                <Link
+                                  href={signInPath}
+                                  onClick={closeMenu}
+                                  className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#ddd8ce] text-sm font-semibold text-[#263c42]"
+                                >
+                                  Sign In
+                                </Link>
+                              )}
+                              <Link
+                                href={listingPath}
+                                onClick={closeMenu}
+                                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-[#E1C16E] px-5 text-sm font-semibold text-[#17272c] shadow-[0_2px_8px_rgba(225,193,110,0.3)]"
+                              >
+                                <span>List a property</span>
+                                <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M9 5l7 7-7 7" />
+                                </svg>
+                              </Link>
+                            </div>
+                          </div>
+                        </div>
+      )}
+                  </>
+                  );
 }

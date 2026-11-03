@@ -1,81 +1,160 @@
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
-import heroImage from "@/assets/images/house/Sunset Cliffside Villa by the Sea.png";
+import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
 
 export default function Hero() {
+  const router = useRouter();
+  const [searchQuery, setSearchQuery] = useState("");
+
+  function handleSearch(e: FormEvent) {
+    e.preventDefault();
+    const query = searchQuery.trim();
+    if (query) {
+      router.push(`/properties?q=${encodeURIComponent(query)}`);
+    } else {
+      router.push("/properties");
+    }
+  }
+
   return (
-    <section aria-labelledby="home-heading" className="mx-auto max-w-[1480px] px-4 pt-5 sm:px-6 sm:pt-7 lg:px-10">
-      <div className="relative isolate flex min-h-[390px] overflow-hidden rounded-[1.75rem] bg-[#26383c] sm:min-h-[440px] lg:min-h-[500px]">
-        <Image src={heroImage} alt="A modern home beside the sea at sunset" priority sizes="(max-width: 640px) 100vw, (max-width: 1024px) 100vw, 1480px" className="absolute inset-0 -z-20 h-full w-full object-cover object-center" />
-        <div className="absolute inset-0 -z-10 bg-gradient-to-r from-[#10232d]/85 via-[#10232d]/45 to-transparent" />
-        <div className="flex w-full flex-col items-start justify-center px-6 py-10 text-white sm:px-10 lg:px-16">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#f0cd68]">A clearer way to find home</p>
-          <h1 id="home-heading" className="mt-4 max-w-2xl font-display text-4xl font-semibold leading-[1.06] tracking-tight sm:text-5xl lg:text-7xl">Find your perfect property.</h1>
-          <p className="mt-4 max-w-xl text-sm leading-6 text-white/90 sm:text-base sm:leading-7">Explore published homes and compare the details that matter for your next move.</p>
-          <Link href="/properties" className="mt-7 inline-flex min-h-11 items-center rounded-full bg-[#0b1f26] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#183b44] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f0cd68]">Explore properties</Link>
-        </div>
-      </div>
-
-      <form
-        action="/properties"
-        method="get"
-        role="search"
-        aria-label="Search properties"
-        className="relative z-10 mx-auto mt-4 w-full max-w-xl rounded-2xl border border-[#e8e3d9] bg-white p-3 shadow-[0_12px_32px_rgba(11,31,38,0.08)] sm:mt-5 sm:p-4 md:max-w-2xl lg:-mt-9 lg:grid lg:max-w-[840px] lg:grid-cols-[minmax(0,1.2fr)_auto_minmax(0,1fr)_auto] lg:items-center lg:gap-0 lg:rounded-full lg:p-2 lg:pl-6 lg:shadow-[0_18px_48px_rgba(11,31,38,0.14)]"
+    <section
+        aria-labelledby="hero-heading"
+        className="relative -mt-16 w-full overflow-hidden bg-gradient-to-b from-[#eaf2fc] via-[#f7f8fa] to-[#f7f5ef] pb-14 pt-28 sm:pb-20 sm:pt-36 lg:pb-28 lg:pt-40"
       >
-        <div className="min-w-0 px-2 py-1.5 sm:px-3 sm:py-2 lg:py-1 lg:pl-0 lg:pr-4">
-          <label htmlFor="home-city" className="mb-0.5 block text-xs font-semibold text-[#263c42]">
-            City
-          </label>
-          <input
-            id="home-city"
-            name="q"
-            type="search"
-            maxLength={100}
-            placeholder="Search destinations"
-            className="min-h-9 w-full min-w-0 rounded-lg border-0 bg-transparent px-0 text-[15px] text-[#0b1f26] placeholder:text-[#788487] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]"
-          />
-        </div>
+        {/* Background Villa Graphic on Right Side - matches reference image exactly */}
+        <div
+          className="pointer-events-none absolute bottom-0 right-0 top-0 z-0 hidden w-1/2 min-w-[580px] select-none lg:block xl:min-w-[700px] 2xl:min-w-[800px]"
+          aria-hidden="true"
+        >
+        <div className="relative h-full w-full">
+              <Image
+                src="/hero-villa-fade.png"
+                alt="Luxury contemporary modern villa at sunset"
+                fill
+                priority
+                sizes="(min-width: 1024px) 50vw, 100vw"
+                className="object-cover object-left-bottom"
+              />
+            </div>
+          </div>
 
-        <div className="hidden h-9 w-px bg-[#eeeae2] lg:block" aria-hidden="true" />
+          <div className="relative z-10 mx-auto max-w-[1440px] px-5 sm:px-8 lg:px-12">
+            <div className="max-w-2xl lg:max-w-[620px] xl:max-w-[680px]">
+              {/* Main Headline */}
+              <h1
+                id="hero-heading"
+                className="font-display text-5xl font-semibold tracking-tight text-[#0f172a] sm:text-6xl md:text-7xl lg:text-[76px] lg:leading-[1.08]"
+              >
+                Find. Verify. Invest.
+              </h1>
 
-        <div className="min-w-0 border-t border-[#eeeae2] px-2 py-1.5 sm:px-3 sm:py-2 lg:border-t-0 lg:py-1 lg:pl-5 lg:pr-3">
-          <label htmlFor="home-listing-type" className="mb-0.5 block text-xs font-semibold text-[#263c42]">
-            Listing type
-          </label>
-          <div className="relative">
-            <select
-              id="home-listing-type"
-              name="type"
-              defaultValue=""
-              className="min-h-9 w-full appearance-none rounded-lg border-0 bg-transparent pr-7 text-[15px] text-[#0b1f26] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]"
-            >
-              <option value="">For sale or rent</option>
-              <option value="SALE">For sale</option>
-              <option value="RENT">For rent</option>
-            </select>
-            <svg
-              className="pointer-events-none absolute right-1.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#58676a]"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
+                    {/* Supporting Text */}
+          <p className="mt-5 text-lg font-normal leading-relaxed text-[#475569] sm:mt-6 sm:text-xl md:text-[22px] md:leading-snug">
+                    Discover verified properties across Nigeria with complete transparency.
+                  </p>
+
+                  {/* Search Bar Form */}
+                  <form
+                    onSubmit={handleSearch}
+                    role="search"
+                    aria-label="Search properties across Nigeria"
+                    className="mt-8 flex w-full items-center rounded-full border border-white/80 bg-white/95 p-2 shadow-[0_12px_36px_rgba(15,23,42,0.08)] backdrop-blur-md transition-shadow focus-within:shadow-[0_14px_44px_rgba(225,193,110,0.18)] sm:mt-10 sm:p-2.5"
+                  >
+                    {/* Search Icon on left */}
+                    <div className="pl-3.5 pr-2 text-[#94a3b8] sm:pl-4">
+                      <svg className="h-5 w-5 sm:h-6 sm:w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                      </svg>
+                    </div>
+
+                    {/* Input Field */}
+                    <input
+                      type="text"
+                      name="q"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search by location, property type..."
+                      className="min-h-11 w-full min-w-0 border-0 bg-transparent px-2 text-base text-[#0f172a] placeholder:text-[#94a3b8] focus:outline-none sm:text-lg"
+                    />
+
+                    {/* Gold Search Button */}
+                    <button
+                      type="submit"
+                      aria-label="Submit property search"
+                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#E1C16E] text-[#0f172a] shadow-[0_2px_10px_rgba(225,193,110,0.4)] transition-all hover:bg-[#d6b45e] hover:shadow-[0_4px_16px_rgba(225,193,110,0.5)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b1f26] active:scale-95 sm:h-13 sm:w-13"
+                    >
+              <svg className="h-5 w-5 sm:h-6 sm:w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.4} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                  </button>
+                </form>
+
+                {/* Quick Filter Chips matching reference */}
+                <div className="mt-5 flex flex-wrap items-center gap-2.5 sm:mt-6 sm:gap-3">
+                  {/* Lagos Chip */}
+                  <Link
+                    href="/properties?q=Lagos"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-white/80 bg-white/90 px-4 py-2 text-sm font-medium text-[#334155] shadow-[0_2px_10px_rgba(15,23,42,0.04)] backdrop-blur-sm transition-all hover:border-[#E1C16E] hover:bg-white hover:text-[#0f172a] hover:shadow-[0_4px_14px_rgba(15,23,42,0.08)] active:scale-95"
+                  >
+                  <svg className="h-4 w-4 text-[#64748b]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                  </svg>
+                  <span>Lagos</span>
+                </Link>
+
+                {/* Abuja Chip */}
+                <Link
+                  href="/properties?q=Abuja"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/80 bg-white/90 px-4 py-2 text-sm font-medium text-[#334155] shadow-[0_2px_10px_rgba(15,23,42,0.04)] backdrop-blur-sm transition-all hover:border-[#E1C16E] hover:bg-white hover:text-[#0f172a] hover:shadow-[0_4px_14px_rgba(15,23,42,0.08)] active:scale-95"
+                >
+                  <svg className="h-4 w-4 text-[#64748b]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                  </svg>
+                  <span>Abuja</span>
+                </Link>
+
+                {/* Properties Chip */}
+                <Link
+                  href="/properties"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/80 bg-white/90 px-4 py-2 text-sm font-medium text-[#334155] shadow-[0_2px_10px_rgba(15,23,42,0.04)] backdrop-blur-sm transition-all hover:border-[#E1C16E] hover:bg-white hover:text-[#0f172a] hover:shadow-[0_4px_14px_rgba(15,23,42,0.08)] active:scale-95"
+                >
+                  <svg className="h-4 w-4 text-[#64748b]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+                  </svg>
+                  <span>Properties</span>
+                </Link>
+
+                {/* Auctions Chip */}
+                <Link
+                  href="/properties?tab=auctions"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/80 bg-white/90 px-4 py-2 text-sm font-medium text-[#334155] shadow-[0_2px_10px_rgba(15,23,42,0.04)] backdrop-blur-sm transition-all hover:border-[#E1C16E] hover:bg-white hover:text-[#0f172a] hover:shadow-[0_4px_14px_rgba(15,23,42,0.08)] active:scale-95"
+                >
+                  <svg className="h-4 w-4 text-[#64748b]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+                  </svg>
+                  <span>Auctions</span>
+                </Link>
+              </div>
+            </div>
+
+          {/* Mobile View Villa Banner */}
+          <div className="mt-10 overflow-hidden rounded-3xl border border-white/60 bg-white shadow-xl lg:hidden">
+            <div className="relative aspect-[16/10] w-full">
+              <Image
+                src="/hero-villa.png"
+                alt="Luxury contemporary modern villa at sunset"
+                fill
+                sizes="(max-width: 1024px) 100vw, 600px"
+                className="object-cover"
+              />
+            </div>
           </div>
         </div>
-
-        <button
-          type="submit"
-          className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#E1C16E] px-6 text-sm font-semibold text-[#17272c] transition-[background-color,transform] hover:-translate-y-0.5 hover:bg-[#d4b25e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618] active:translate-y-0 lg:mt-0 lg:min-w-28 lg:w-auto"
-        >
-          <svg className="h-4 w-4 text-[#17272c]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-          </svg>
-          Search
-        </button>
-      </form>
-    </section>
-  );
+      </section>
+      );
 }

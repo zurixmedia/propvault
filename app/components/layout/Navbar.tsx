@@ -21,15 +21,35 @@ export default async function Navbar() {
   }
 
   return (
-    <header className="border-b border-[#e6e1d7] bg-[#f7f5ef] text-[#0b1f26]">
-      <nav aria-label="Primary navigation" className="mx-auto flex max-w-[1480px] flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4 sm:px-8 lg:flex-nowrap lg:px-10">
-        <Link href="/" className="inline-flex min-h-10 items-center gap-2 rounded-sm font-display text-2xl font-bold tracking-tight text-[#0b1f26] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#9b7618]">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="h-6 w-6" stroke="currentColor" strokeWidth="1.6"><path strokeLinecap="round" strokeLinejoin="round" d="m3.5 10 8.5-7 8.5 7v10a1 1 0 0 1-1 1h-5v-6h-5v6h-5a1 1 0 0 1-1-1V10Z" /></svg>
-          Propvault
-        </Link>
+          <header className="sticky top-0 z-50 w-full px-3 pt-3 sm:px-6 sm:pt-4 lg:px-8">
+            <nav
+              aria-label="Primary navigation"
+              className="mx-auto flex max-w-[1440px] items-center justify-between rounded-full border border-white/80 bg-white/90 px-5 py-2.5 shadow-[0_4px_24px_rgba(15,23,42,0.06)] backdrop-blur-md transition-all sm:px-7 sm:py-3"
+            >
+              {/* Brand Logo & Wordmark matching design reference */}
+              <Link
+                href="/"
+                className="inline-flex items-center gap-2.5 rounded-full font-display text-2xl font-bold tracking-tight text-[#0b1f26] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#E1C16E]"
+              >
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#E1C16E]/15 text-[#E1C16E]">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    className="h-6 w-6"
+                    stroke="#E1C16E"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 10.5 12 3l9 7.5v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1v-10z" />
+                  </svg>
+                </span>
+                <span className="font-display text-[22px] font-bold text-[#0b1f26]">PropVault</span>
+              </Link>
 
-        <NavbarMenu signedIn={Boolean(signedInUser)} listingPath={listingPath} />
-      </nav>
-    </header>
-  );
+              <NavbarMenu signedIn={Boolean(signedInUser)} listingPath={listingPath} />
+            </nav>
+          </header>
+          );
 }
