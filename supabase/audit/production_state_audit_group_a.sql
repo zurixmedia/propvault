@@ -914,7 +914,7 @@ SELECT
           WHERE n.nspname = 'public' AND t.typname = 'listing_type'
         ) THEN 'MISSING'
         WHEN (
-          SELECT array_agg(e.enumlabel ORDER BY e.enumsortorder)
+          SELECT array_agg(e.enumlabel::text ORDER BY e.enumsortorder)
           FROM pg_enum e
           JOIN pg_type t ON t.oid = e.enumtypid
           JOIN pg_namespace n ON n.oid = t.typnamespace
@@ -932,7 +932,7 @@ SELECT
           WHERE n.nspname = 'public' AND t.typname = 'property_status'
         ) THEN 'MISSING'
         WHEN (
-          SELECT array_agg(e.enumlabel ORDER BY e.enumsortorder)
+          SELECT array_agg(e.enumlabel::text ORDER BY e.enumsortorder)
           FROM pg_enum e
           JOIN pg_type t ON t.oid = e.enumtypid
           JOIN pg_namespace n ON n.oid = t.typnamespace
@@ -950,7 +950,7 @@ SELECT
           WHERE n.nspname = 'public' AND t.typname = 'disclosure_status'
         ) THEN 'MISSING'
         WHEN (
-          SELECT array_agg(e.enumlabel ORDER BY e.enumsortorder)
+          SELECT array_agg(e.enumlabel::text ORDER BY e.enumsortorder)
           FROM pg_enum e
           JOIN pg_type t ON t.oid = e.enumtypid
           JOIN pg_namespace n ON n.oid = t.typnamespace
@@ -968,7 +968,7 @@ SELECT
           WHERE n.nspname = 'public' AND t.typname = 'issue_severity'
         ) THEN 'MISSING'
         WHEN (
-          SELECT array_agg(e.enumlabel ORDER BY e.enumsortorder)
+          SELECT array_agg(e.enumlabel::text ORDER BY e.enumsortorder)
           FROM pg_enum e
           JOIN pg_type t ON t.oid = e.enumtypid
           JOIN pg_namespace n ON n.oid = t.typnamespace
@@ -986,7 +986,7 @@ SELECT
           WHERE n.nspname = 'public' AND t.typname = 'verification_status'
         ) THEN 'MISSING'
         WHEN (
-          SELECT array_agg(e.enumlabel ORDER BY e.enumsortorder)
+          SELECT array_agg(e.enumlabel::text ORDER BY e.enumsortorder)
           FROM pg_enum e
           JOIN pg_type t ON t.oid = e.enumtypid
           JOIN pg_namespace n ON n.oid = t.typnamespace
