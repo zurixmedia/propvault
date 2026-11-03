@@ -17,11 +17,10 @@ export default function ListingWizardHeader({ currentStep = 1 }: { currentStep?:
             {/* Circle + label */}
             <div className="flex flex-col items-center gap-1.5">
               <div
-                className={`flex h-8 w-8 items-center justify-center rounded-full border-2 text-sm font-bold transition-colors ${
-                  isActive || isDone
+                className={`flex h-8 w-8 items-center justify-center rounded-full border-2 text-sm font-bold transition-colors ${isActive || isDone
                     ? "border-[#1a3d2b] bg-[#1a3d2b] text-white"
                     : "border-[#c8c4bb] bg-white text-[#9a9289]"
-                }`}
+                  }`}
               >
                 {isDone ? (
                   <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -32,9 +31,8 @@ export default function ListingWizardHeader({ currentStep = 1 }: { currentStep?:
                 )}
               </div>
               <span
-                className={`text-xs font-medium whitespace-nowrap ${
-                  isActive ? "text-[#1a3d2b] font-semibold" : "text-[#69777a]"
-                }`}
+                className={`text-xs font-medium whitespace-nowrap ${isActive ? "text-[#1a3d2b] font-semibold" : "text-[#69777a]"
+                  }`}
               >
                 {step.label}
               </span>
@@ -46,9 +44,8 @@ export default function ListingWizardHeader({ currentStep = 1 }: { currentStep?:
                 {[0, 1, 2, 3, 4].map((i) => (
                   <div
                     key={i}
-                    className={`h-px w-4 ${
-                      step.number < currentStep ? "bg-[#1a3d2b]" : "bg-[#d6d0c4]"
-                    }`}
+                    className={`h-px w-4 ${step.number < currentStep ? "bg-[#1a3d2b]" : "bg-[#d6d0c4]"
+                      }`}
                   />
                 ))}
               </div>
@@ -59,3 +56,4 @@ export default function ListingWizardHeader({ currentStep = 1 }: { currentStep?:
     </div>
   );
 }
+

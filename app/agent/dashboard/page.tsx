@@ -101,9 +101,9 @@ export default async function AgentDashboardPage({ searchParams }: { searchParam
                 ? "Your application is awaiting administrator review. Listing tools remain unavailable until the status is approved."
                 : verificationStatus === "CHANGES_REQUESTED"
                   ? access?.applicantFeedback || "An administrator requested changes to your verification application. Update it in onboarding."
-                : verificationStatus === "REJECTED"
-                  ? access?.applicantFeedback || "Your application was rejected. Contact Propvault support for next steps."
-                  : "An agent profile exists, but no verification application is on record. Submit one from onboarding. Listing tools remain unavailable until approval is recorded."}
+                  : verificationStatus === "REJECTED"
+                    ? access?.applicantFeedback || "Your application was rejected. Contact Propvault support for next steps."
+                    : "An agent profile exists, but no verification application is on record. Submit one from onboarding. Listing tools remain unavailable until approval is recorded."}
           </p>
           <div className="mt-7 flex flex-wrap justify-center gap-3">
             {!hasAgentProfile && <Link href="/agent/onboarding" className="inline-flex min-h-11 items-center rounded-lg bg-[#0b1f26] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#183b44] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Start onboarding</Link>}
@@ -214,42 +214,42 @@ export default async function AgentDashboardPage({ searchParams }: { searchParam
 
             {properties.length > 0 ? (
               <>
-              <div className="mt-4 hidden grid-cols-[minmax(0,1.5fr)_minmax(10rem,0.75fr)_minmax(8rem,0.65fr)_minmax(9rem,0.7fr)_auto] gap-5 px-5 pb-2 text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-[#778487] lg:grid">
-                <span>Property</span><span>Asking price</span><span>Listing</span><span>Disclosure</span><span>Open</span>
-              </div>
-              <ul className="overflow-hidden rounded-2xl border border-[#e4dfd5] bg-white">
-                {properties.map((property) => {
-                  const disclosure = disclosuresByProperty.get(property.id);
-                  return (
-                    <li key={property.id} className="border-b border-[#ece8df] p-4 last:border-b-0 sm:p-5">
-                      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(10rem,0.75fr)_minmax(8rem,0.65fr)_minmax(9rem,0.7fr)_auto] lg:items-center lg:gap-5">
-                        <div className="min-w-0">
-                          <p className="text-[0.68rem] font-semibold uppercase tracking-[0.13em] text-[#748084]">{property.property_type} <span className="px-1 text-[#b4aa92]">/</span> {formatListingType(property.listing_type)}</p>
-                          <h3 className="mt-2 break-words font-display text-xl font-semibold leading-snug text-[#203c32]">{property.title}</h3>
-                          <p className="mt-1 text-sm text-[#58676a]">{getLocation(property)}</p>
-                        </div>
+                <div className="mt-4 hidden grid-cols-[minmax(0,1.5fr)_minmax(10rem,0.75fr)_minmax(8rem,0.65fr)_minmax(9rem,0.7fr)_auto] gap-5 px-5 pb-2 text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-[#778487] lg:grid">
+                  <span>Property</span><span>Asking price</span><span>Listing</span><span>Disclosure</span><span>Open</span>
+                </div>
+                <ul className="overflow-hidden rounded-2xl border border-[#e4dfd5] bg-white">
+                  {properties.map((property) => {
+                    const disclosure = disclosuresByProperty.get(property.id);
+                    return (
+                      <li key={property.id} className="border-b border-[#ece8df] p-4 last:border-b-0 sm:p-5">
+                        <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(10rem,0.75fr)_minmax(8rem,0.65fr)_minmax(9rem,0.7fr)_auto] lg:items-center lg:gap-5">
+                          <div className="min-w-0">
+                            <p className="text-[0.68rem] font-semibold uppercase tracking-[0.13em] text-[#748084]">{property.property_type} <span className="px-1 text-[#b4aa92]">/</span> {formatListingType(property.listing_type)}</p>
+                            <h3 className="mt-2 break-words font-display text-xl font-semibold leading-snug text-[#203c32]">{property.title}</h3>
+                            <p className="mt-1 text-sm text-[#58676a]">{getLocation(property)}</p>
+                          </div>
 
-                        <div>
-                          <p className="text-sm font-semibold text-[#263c42]">{formatPrice(property)}</p>
-                          {(property.price !== null || property.rent_price !== null) && <p className="mt-1 text-xs text-[#748084]">Currency not specified</p>}
-                        </div>
+                          <div>
+                            <p className="text-sm font-semibold text-[#263c42]">{formatPrice(property)}</p>
+                            {(property.price !== null || property.rent_price !== null) && <p className="mt-1 text-xs text-[#748084]">Currency not specified</p>}
+                          </div>
 
-                        <div className="flex flex-wrap items-center gap-2 lg:hidden">
-                          <StatusPill tone={listingTone(property.status)}>{formatStatus(property.status)}</StatusPill>
-                          {disclosure ? <StatusPill tone={disclosureTone(disclosure.status)}>{formatDisclosureStatus(disclosure.status)}</StatusPill> : <StatusPill>No disclosure record</StatusPill>}
-                        </div>
-                        <div className="hidden lg:block"><StatusPill tone={listingTone(property.status)}>{formatStatus(property.status)}</StatusPill></div>
-                        <div className="hidden lg:block">{disclosure ? <StatusPill tone={disclosureTone(disclosure.status)}>{formatDisclosureStatus(disclosure.status)}</StatusPill> : <StatusPill>No disclosure record</StatusPill>}</div>
+                          <div className="flex flex-wrap items-center gap-2 lg:hidden">
+                            <StatusPill tone={listingTone(property.status)}>{formatStatus(property.status)}</StatusPill>
+                            {disclosure ? <StatusPill tone={disclosureTone(disclosure.status)}>{formatDisclosureStatus(disclosure.status)}</StatusPill> : <StatusPill>No disclosure record</StatusPill>}
+                          </div>
+                          <div className="hidden lg:block"><StatusPill tone={listingTone(property.status)}>{formatStatus(property.status)}</StatusPill></div>
+                          <div className="hidden lg:block">{disclosure ? <StatusPill tone={disclosureTone(disclosure.status)}>{formatDisclosureStatus(disclosure.status)}</StatusPill> : <StatusPill>No disclosure record</StatusPill>}</div>
 
-                        <div className="flex flex-wrap gap-2">
-                          {property.status === "PUBLISHED" && <Link href={`/properties/${property.id}`} className="inline-flex min-h-10 items-center rounded-lg border border-[#d8d4ca] px-3 text-sm font-semibold text-[#365c49] transition-colors hover:bg-[#f4f6f1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">View<span aria-hidden="true" className="ml-2">↗</span></Link>}
-                          {(property.status !== "PUBLISHED" || disclosure?.status === "VERIFIED") && <Link href={`/agent/listings/${property.id}/edit`} className="inline-flex min-h-10 items-center rounded-lg border border-[#d8d4ca] px-3 text-sm font-semibold text-[#263c42] transition-colors hover:bg-[#faf9f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Edit</Link>}
+                          <div className="flex flex-wrap gap-2">
+                            {property.status === "PUBLISHED" && <Link href={`/properties/${property.id}`} className="inline-flex min-h-10 items-center rounded-lg border border-[#d8d4ca] px-3 text-sm font-semibold text-[#365c49] transition-colors hover:bg-[#f4f6f1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">View<span aria-hidden="true" className="ml-2">↗</span></Link>}
+                            {(property.status !== "PUBLISHED" || disclosure?.status === "VERIFIED") && <Link href={`/agent/listings/${property.id}/edit`} className="inline-flex min-h-10 items-center rounded-lg border border-[#d8d4ca] px-3 text-sm font-semibold text-[#263c42] transition-colors hover:bg-[#faf9f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Edit</Link>}
+                          </div>
                         </div>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
+                      </li>
+                    );
+                  })}
+                </ul>
               </>
             ) : (
               <div className="mt-5 rounded-2xl border border-dashed border-[#d6d0c4] bg-white/75 px-6 py-10 text-center sm:px-10 sm:py-12">

@@ -189,7 +189,7 @@ export default function ListingEditorForm({
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
         <Link href="/agent/dashboard" className="inline-flex min-h-11 items-center justify-center rounded-lg px-4 text-sm font-semibold text-[#58676a] transition-colors hover:bg-[#efede7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Cancel</Link>
         <button type="submit" disabled={pending} className="inline-flex min-h-12 items-center justify-center rounded-lg bg-[#0b1f26] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#183b44] disabled:cursor-wait disabled:opacity-65 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">
-          {pending ? "Saving draft…" : mode === "create" ? "Save as draft" : "Save changes"}
+          {pending ? "Saving draft…" : (submitLabel ?? (mode === "create" ? "Save as draft" : "Save changes"))}
         </button>
       </div>
       <p className="text-center text-xs leading-5 text-[#748084]">Saving here does not publish the listing or submit it for review.</p>

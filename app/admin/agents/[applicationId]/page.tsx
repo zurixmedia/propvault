@@ -35,6 +35,15 @@ type ApplicationDetails = {
 
 const fieldClass = "mt-2 min-h-11 w-full rounded-lg border border-[#d9d4c9] bg-white px-3 text-sm text-[#172f35] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]";
 
+function getInitials(name: string): string {
+  return name
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((n) => n[0].toUpperCase())
+    .join("");
+}
+
 export default async function AdminAgentApplicationDetailPage({
   params,
   searchParams,
@@ -75,20 +84,67 @@ export default async function AdminAgentApplicationDetailPage({
     save: "The review decision could not be saved.",
   };
 
+  const initials = getInitials(application.full_name);
+
   return (
     <main className="min-h-[70vh] bg-[#f7f5ef] px-5 py-12 text-[#0b1f26] sm:px-8 sm:py-16">
       <section className="mx-auto max-w-4xl">
         <Link href="/admin/agents" className="text-sm font-semibold text-[#365c49] underline underline-offset-4">← Pending applications</Link>
-        <p className="mt-7 text-xs font-semibold uppercase tracking-[0.16em] text-[#806316]">Private reviewer view</p>
-        <h1 className="mt-3 font-display text-4xl font-semibold tracking-tight text-[#172f35]">{application.full_name}</h1>
-        <p className="mt-2 text-sm text-[#58676a]">{application.agency_name || "Independent agent"} · {application.jurisdiction}</p>
-        <dl className="mt-7 grid gap-4 rounded-2xl border border-[#e4dfd5] bg-white p-5 sm:grid-cols-2 sm:p-7">
-          <div><dt className="text-xs font-semibold uppercase tracking-wider text-[#748084]">Application status</dt><dd className="mt-1 text-sm font-semibold text-[#263c42]">{application.status.replaceAll("_", " ")}</dd></div>
-          <div><dt className="text-xs font-semibold uppercase tracking-wider text-[#748084]">Submitted</dt><dd className="mt-1 text-sm text-[#263c42]">{new Date(application.submitted_at).toLocaleString("en")}</dd></div>
-          <div><dt className="text-xs font-semibold uppercase tracking-wider text-[#748084]">Credential provided</dt><dd className="mt-1 text-sm text-[#263c42]">{application.credential_name || "None provided"}</dd></div>
-          {application.credential_number && <div><dt className="text-xs font-semibold uppercase tracking-wider text-[#748084]">Credential number</dt><dd className="mt-1 break-all font-mono text-sm text-[#263c42]">{application.credential_number}</dd></div>}
-          {application.applicant_feedback && <div className="sm:col-span-2"><dt className="text-xs font-semibold uppercase tracking-wider text-[#748084]">Latest applicant-facing feedback</dt><dd className="mt-1 whitespace-pre-wrap text-sm leading-6 text-[#263c42]">{application.applicant_feedback}</dd></div>}
-        </dl>
+
+        <div className="mt-7">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#806316]">Agent Verification Queue</p>
+          <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-[#172f35]">Review agent applications and take action.</h1>
+        </div>
+
+        {/* Applicant card */}
+        <div className="mt-7 rounded-2xl border border-[#e4dfd5] bg-white p-5 shadow-[0_4px_16px_rgba(11,31,38,0.04)] sm:p-7">
+          <div className="flex flex-wrap items-center gap-4">
+            {/* Avatar */}
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[#e8eae9] text-lg font-bold text-[#4f5e61]" aria-hidden="true">
+              {initials}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-3">
+                <h2 className="font-display text-xl font-semibold text-[#172f35]">{application.full_name}</h2>
+                <span className="rounded-full bg-[#fff2c7] px-3 py-1 text-xs font-semibold text-[#725810]">
+                  {application.status === "PENDING" ? "Pending" : application.status.replaceAll("_", " ")}
+                </span>
+              </div>
+              <p className="mt-1 text-sm text-[#58676a]">
+                {application.agency_name || "Independent agent"} · {application.jurisdiction}
+              </p>
+              <p className="mt-0.5 text-xs text-[#748084]">
+                Submitted {new Date(application.submitted_at).toLocaleString("en")}
+              </p>
+            </div>
+          </div>
+
+          {/* Submitted information */}
+          <div className="mt-6 border-t border-[#efede7] pt-5">
+            <h3 className="text-sm font-semibold text-[#263c42]">Submitted Information</h3>
+            <ul className="mt-3 space-y-2">
+              {[
+                "Profile Details",
+                "Business Information",
+                "Supporting Documents",
+              ].map((item) => (
+                <li key={item} className="flex items-center gap-2.5 text-sm text-[#526165]">
+                  <svg className="h-4 w-4 shrink-0 text-[#2f7d5b]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+                  </svg>
+                  {item}
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {/* Application details */}
+          <dl className="mt-6 grid gap-4 border-t border-[#efede7] pt-5 sm:grid-cols-2">
+            <div><dt className="text-xs font-semibold uppercase tracking-wider text-[#748084]">Credential provided</dt><dd className="mt-1 text-sm text-[#263c42]">{application.credential_name || "None provided"}</dd></div>
+            {application.credential_number && <div><dt className="text-xs font-semibold uppercase tracking-wider text-[#748084]">Credential number</dt><dd className="mt-1 break-all font-mono text-sm text-[#263c42]">{application.credential_number}</dd></div>}
+            {application.applicant_feedback && <div className="sm:col-span-2"><dt className="text-xs font-semibold uppercase tracking-wider text-[#748084]">Latest applicant-facing feedback</dt><dd className="mt-1 whitespace-pre-wrap text-sm leading-6 text-[#263c42]">{application.applicant_feedback}</dd></div>}
+          </dl>
+        </div>
 
         {query.reviewed === "1" && <p role="status" className="mt-5 rounded-xl border border-[#c9d9c8] bg-[#f0f6ee] px-4 py-3 text-sm text-[#355640]">The review decision was recorded.</p>}
         {query.error && <p role="alert" className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{errorMessages[query.error] ?? "The review action could not be completed."}</p>}
@@ -111,7 +167,13 @@ export default async function AdminAgentApplicationDetailPage({
               <textarea id="reviewer-notes" name="reviewer_notes" rows={3} maxLength={4000} className={fieldClass} placeholder="Visible only to authorized reviewers." />
             </label>
             <p className="text-xs leading-5 text-[#68777a]">Approving verifies this agent profile only. It does not publish any property or approve property disclosures.</p>
-            <button type="submit" className="inline-flex min-h-11 items-center rounded-lg bg-[#0b1f26] px-5 text-sm font-semibold text-white">Save review decision</button>
+
+            {/* Action buttons */}
+            <div className="flex flex-wrap gap-3 pt-1">
+              <button type="submit" name="decision_override" value="VERIFIED" className="inline-flex min-h-11 items-center rounded-lg bg-[#1a3d2b] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#153324] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Approve</button>
+              <button type="submit" name="decision_override" value="REJECTED" className="inline-flex min-h-11 items-center rounded-lg border border-red-300 bg-white px-5 text-sm font-semibold text-red-700 transition-colors hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400">Reject</button>
+              <button type="submit" name="decision_override" value="CHANGES_REQUESTED" className="inline-flex min-h-11 items-center rounded-lg border border-[#d8d4ca] bg-white px-5 text-sm font-semibold text-[#4f5e61] transition-colors hover:bg-[#f5f3ef] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Request Changes</button>
+            </div>
           </form>
         ) : (
           <p className="mt-6 rounded-xl border border-[#eadfbf] bg-[#fff8e6] p-4 text-sm text-[#665528]">This application is no longer pending, so it cannot be reviewed again.</p>

@@ -112,8 +112,44 @@ export default async function PropertyDetailPage({
     ...(property.listing_type === "RENT" || property.listing_type === "BOTH" ? [["rental", "Rental details"]] : []),
   ];
 
+  const heroImage = details.images[0] ?? null;
+  const thumbnailImages = details.images.slice(1);
+
   return (
     <main className="min-h-screen bg-[#f7f5ef] text-[#0b1f26]">
+      {/* Hero image */}
+      {heroImage && (
+        <div className="w-full">
+          <div className="relative aspect-[16/7] w-full overflow-hidden bg-[#ece9e1]">
+            <Image
+              src={heroImage.url}
+              alt={heroImage.alt_text || `${property.title} hero photograph`}
+              fill
+              unoptimized
+              priority
+              sizes="100vw"
+              className="object-cover"
+            />
+          </div>
+          {thumbnailImages.length > 0 && (
+            <div className="flex gap-2 overflow-x-auto bg-[#f0ede6] px-4 py-2 sm:px-6 lg:px-8">
+              {thumbnailImages.map((image, index) => (
+                <div key={image.id} className="relative h-20 w-28 shrink-0 overflow-hidden rounded-lg bg-[#ece9e1]">
+                  <Image
+                    src={image.url}
+                    alt={image.alt_text || `${property.title} photograph ${index + 2}`}
+                    fill
+                    unoptimized
+                    sizes="112px"
+                    className="object-cover"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="mx-auto max-w-7xl px-5 pb-16 pt-8 sm:px-8 sm:pb-20 sm:pt-12 lg:px-10">
         <Link href="/properties" className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-[#725810] underline decoration-[#c9a227]/50 underline-offset-4 hover:text-[#0b1f26] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#9b7618]">
           <span aria-hidden="true">←</span> Back to properties
@@ -149,11 +185,6 @@ export default async function PropertyDetailPage({
 
         <div className="mt-7 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-7">
           <div className="space-y-5 sm:space-y-7">
-            <section aria-label="Property photos" className={cardClass}>
-              <SectionTitle id="photos-title" eyebrow="Gallery">Property photos</SectionTitle>
-              {details.images.length ? <div className="mt-6 grid gap-3 sm:grid-cols-2">{details.images.map((image, index) => <div key={image.id} className={`relative overflow-hidden rounded-xl bg-[#ece9e1] ${index === 0 ? "aspect-[16/10] sm:col-span-2 sm:aspect-[16/8]" : "aspect-[16/10]"}`}><Image src={image.url} alt={image.alt_text || `${property.title} property photograph ${index + 1}`} fill unoptimized sizes={index === 0 ? "(max-width: 640px) 100vw, 900px" : "(max-width: 640px) 100vw, 450px"} className="object-cover" /></div>)}</div> : <EmptyState>{details.hasImageRecords ? "Photos are listed for this property but are not available to view right now." : "No public photo records are associated with this listing."}</EmptyState>}
-            </section>
-
             <section aria-labelledby="description-title" className={cardClass}>
               <SectionTitle id="description-title" eyebrow="About this property">Property description</SectionTitle>
               {property.description ? <p className="mt-5 whitespace-pre-line text-sm leading-7 text-[#526165] sm:text-base">{property.description}</p> : <EmptyState>No description has been provided for this listing.</EmptyState>}
@@ -203,7 +234,27 @@ export default async function PropertyDetailPage({
               <p className="mt-2 font-display text-2xl font-semibold text-[#172f35]">{formatPrice(property)}</p>
               <p className="mt-2 text-sm text-[#58676a]">{formatListingType(property.listing_type)}{property.property_type ? ` · ${property.property_type}` : ""}</p>
               {location && <p className="mt-3 border-t border-[#efede7] pt-3 text-sm leading-6 text-[#58676a]">{location}</p>}
-              <Link href="/properties" className="mt-5 inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-[#0b1f26] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#183b44] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Browse properties</Link>
+
+              {/* Contact Agent button */}
+              <button
+                type="button"
+                className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-[#1a3d2b] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#153324] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]"
+              >
+                Contact Agent
+              </button>
+
+              {/* Save Property button */}
+              <button
+                type="button"
+                className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[#d8d4ca] bg-white px-4 text-sm font-semibold text-[#263c42] transition-colors hover:bg-[#faf9f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]"
+              >
+                <svg className="h-4 w-4 text-[#914b3e]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+                </svg>
+                Save Property
+              </button>
+
+              <Link href="/properties" className="mt-3 inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-[#d8d4ca] px-4 text-sm font-semibold text-[#263c42] transition-colors hover:bg-[#faf9f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9b7618]">Browse properties</Link>
             </div>
             <p className="rounded-xl border border-[#eadfbf] bg-[#fff8e6] p-4 text-xs leading-5 text-[#665528]">Property details are shown from the published listing and public records currently available.</p>
           </aside>

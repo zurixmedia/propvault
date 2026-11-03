@@ -28,11 +28,10 @@ export default function AgentSidebar({ activePath }: { activePath: string }) {
               <li key={`${label}-${href}`}>
                 <Link
                   href={href}
-                  className={`flex min-h-10 items-center rounded-lg px-3 text-sm font-medium transition-colors ${
-                    isActive
+                  className={`flex min-h-10 items-center rounded-lg px-3 text-sm font-medium transition-colors ${isActive
                       ? "bg-[#2d6045] text-white"
                       : "text-white/70 hover:bg-[#2d6045]/60 hover:text-white"
-                  }`}
+                    }`}
                   aria-current={isActive ? "page" : undefined}
                 >
                   {label}
@@ -57,3 +56,4 @@ export default function AgentSidebar({ activePath }: { activePath: string }) {
     </aside>
   );
 }
+
