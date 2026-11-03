@@ -41,13 +41,13 @@ export default function Hero() {
           {/* Main Headline */}
           <h1
             id="hero-heading"
-            className="font-display text-5xl font-semibold tracking-tight text-white drop-shadow-[0_2px_16px_rgba(0,0,0,0.6)] sm:text-6xl md:text-7xl lg:text-[76px] lg:leading-[1.08]"
+            className="font-display text-5xl font-semibold tracking-tight text-[#0b1f26] drop-shadow-[0_2px_10px_rgba(255,255,255,0.35)] sm:text-6xl md:text-7xl lg:text-[76px] lg:leading-[1.08]"
           >
-            Find. Verify. Invest.
+            Find your dream property...
           </h1>
 
           {/* Supporting Text */}
-            <p className="mt-5 text-lg font-medium leading-relaxed text-white/90 drop-shadow-[0_1px_8px_rgba(0,0,0,0.5)] sm:mt-6 sm:text-xl md:text-[22px] md:leading-snug">
+            <p className="mt-5 text-lg font-medium leading-relaxed text-[#1e293b] drop-shadow-[0_1px_6px_rgba(255,255,255,0.35)] sm:mt-6 sm:text-xl md:text-[22px] md:leading-snug">
               Discover verified properties across Nigeria with complete transparency.
             </p>
 
