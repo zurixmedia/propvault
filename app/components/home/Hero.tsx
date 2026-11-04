@@ -36,7 +36,7 @@ export default function Hero() {
         style={{ zIndex: 0 }}
       />
 
-      <div className="relative z-10 mx-auto max-w-[1440px] px-5 sm:px-8 lg:px-12">
+      <div className="relative z-10 mx-auto max-w-[1440px] px-5 pt-7 sm:px-8 sm:pt-0 lg:px-12">
         <div className="max-w-2xl lg:max-w-[620px] xl:max-w-[680px]">
           {/* Main Headline — keep size as-is */}
           <h1
@@ -46,18 +46,18 @@ export default function Hero() {
             Find your dream property...
           </h1>
 
-            {/* Supporting Text — smaller on mobile */}
-            <p className="mt-[18px] text-sm font-medium leading-snug text-[#1e293b] drop-shadow-[0_1px_6px_rgba(255,255,255,0.35)] sm:mt-6 sm:text-xl sm:leading-relaxed md:text-[22px] md:leading-snug">
-              Discover verified properties across Nigeria with complete transparency.
-            </p>
+          {/* Supporting Text — smaller on mobile with 22px spacing */}
+          <p className="mt-[22px] text-sm font-medium leading-snug text-[#1e293b] drop-shadow-[0_1px_6px_rgba(255,255,255,0.35)] sm:mt-6 sm:text-xl sm:leading-relaxed md:text-[22px] md:leading-snug">
+            Discover verified properties across Nigeria with complete transparency.
+          </p>
 
-            {/* Search Bar Form — smaller on mobile */}
-            <form
-              onSubmit={handleSearch}
-              role="search"
-              aria-label="Search properties across Nigeria"
-              className="mt-[18px] flex w-full items-center rounded-full border border-white/90 bg-white/95 p-1 shadow-[0_12px_36px_rgba(15,23,42,0.18)] backdrop-blur-md transition-shadow focus-within:shadow-[0_14px_44px_rgba(225,193,110,0.35)] sm:mt-10 sm:p-2.5"
-            >
+          {/* Search Bar Form — smaller on mobile with 22px spacing */}
+          <form
+            onSubmit={handleSearch}
+            role="search"
+            aria-label="Search properties across Nigeria"
+            className="mt-[22px] flex w-full items-center rounded-full border border-white/90 bg-white/95 p-1 shadow-[0_12px_36px_rgba(15,23,42,0.18)] backdrop-blur-md transition-shadow focus-within:shadow-[0_14px_44px_rgba(225,193,110,0.35)] sm:mt-10 sm:p-2.5"
+          >
                   {/* Search Icon */}
                   <div className="pl-3 pr-1.5 text-[#94a3b8] sm:pl-4">
                     <svg className="h-4 w-4 sm:h-6 sm:w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -87,8 +87,8 @@ export default function Hero() {
                   </button>
                 </form>
 
-                  {/* Quick Filter Chips — smaller on mobile */}
-                  <div className="mt-[18px] flex flex-wrap items-center gap-1.5 sm:mt-6 sm:gap-3">
+          {/* Quick Filter Chips — smaller on mobile with 22px spacing */}
+          <div className="mt-[22px] flex flex-wrap items-center gap-1.5 sm:mt-6 sm:gap-3">
                     {/* Lagos */}
                     <Link
                       href="/properties?q=Lagos"
