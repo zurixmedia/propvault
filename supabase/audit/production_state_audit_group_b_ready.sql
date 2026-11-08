@@ -10,6 +10,24 @@
 --   The following 7 sub-sections have been removed because their Group A
 --   prerequisite checks confirmed the required relations or columns are MISSING
 --   in this production instance. Executing them would fail immediately.
+-- =============================================================================
+-- QUICK INDEX OF 13 AUDIT QUERIES:
+-- =============================================================================
+-- Order | Query Code | Information We Need
+-- ------+------------+-------------------------------------------------------
+--   1   | 6b         | Expected Storage bucket configurations
+--   2   | 6c         | All existing Storage buckets
+--   3   | 6e         | Storage object counts and sizes
+--   4   | 6f         | Sample Storage objects and validation
+--   5   | 6g         | Invalid Storage object totals
+--   6   | 7c_step2   | Property image records
+--   7   | 7d_step2   | Property document records
+--   8   | 9b         | Storage bucket configuration comparison
+--   9   | 11a_step2  | Property status breakdown
+--  10   | 11b_step2  | Agent profile counts
+--  11   | 11c_step2  | Agent verification breakdown
+--  12   | 11d_step2  | Total property images
+--  13   | 11e_step2  | Total property documents
 --
 --     - 1c       (supabase_migrations.schema_migrations not present)
 --     - 7b       (property_documents.visibility prerequisite not met)
@@ -32,6 +50,10 @@
 --   1. Confirm Group A has been run and all relevant prerequisites returned READY.
 --   2. In the Supabase SQL Editor, SELECT and run ONE sub-section at a time.
 --   3. Only run a sub-section if its stated prerequisite is satisfied.
+-- EXECUTION INSTRUCTIONS FOR SUPABASE SQL EDITOR:
+--   1. Each query below is separated by prominent boundary lines.
+--   2. Highlight and run ONE query block at a time.
+--   3. All 13 queries are strictly read-only SELECT statements (no DDL/DML).
 -- =============================================================================
 
 
@@ -44,11 +66,17 @@
 -- =============================================================================
 -- ---------------------------------------------------------------------------
 -- 6b. [CONDITIONAL] Config for property-images and property-documents buckets
+-- #############################################################################
+-- # QUERY 01 OF 13: 6b
+-- # INFORMATION NEEDED: Expected Storage bucket configurations
+-- #############################################################################
 -- PREREQUISITES:
 --   1. Section 6a Step 1 confirms storage.buckets is 'PRESENT'.
 --   2. Section 6a Step 2 returns 'READY - all referenced storage.buckets columns confirmed'.
 -- If either prerequisite fails or is MISSING, SKIP this query entirely.
 -- ---------------------------------------------------------------------------
+-- -----------------------------------------------------------------------------
+-- >>> [START OF QUERY 01: 6b] <<<
 SELECT
   id,
   name,
@@ -60,6 +88,8 @@ SELECT
 FROM storage.buckets
 WHERE id IN ('property-images', 'property-documents')
 ORDER BY id;
+-- <<< [END OF QUERY 01: 6b] >>>
+-- -----------------------------------------------------------------------------
 
 
 -- =============================================================================
@@ -71,11 +101,17 @@ ORDER BY id;
 -- =============================================================================
 -- ---------------------------------------------------------------------------
 -- 6c. [CONDITIONAL] List all storage buckets (to detect unexpected ones)
+-- #############################################################################
+-- # QUERY 02 OF 13: 6c
+-- # INFORMATION NEEDED: All existing Storage buckets
+-- #############################################################################
 -- PREREQUISITES:
 --   1. Section 6a Step 1 confirms storage.buckets is 'PRESENT'.
 --   2. Section 6a Step 2 returns 'READY - all referenced storage.buckets columns confirmed'.
 -- If either prerequisite fails or is MISSING, SKIP this query entirely.
 -- ---------------------------------------------------------------------------
+-- -----------------------------------------------------------------------------
+-- >>> [START OF QUERY 02: 6c] <<<
 SELECT
   id,
   name,
@@ -85,6 +121,8 @@ SELECT
   created_at
 FROM storage.buckets
 ORDER BY id;
+-- <<< [END OF QUERY 02: 6c] >>>
+-- -----------------------------------------------------------------------------
 
 
 -- =============================================================================
@@ -96,12 +134,19 @@ ORDER BY id;
 -- =============================================================================
 -- ---------------------------------------------------------------------------
 -- 6e. [CONDITIONAL] Storage object counts & aggregate size (resilient to NULL/malformed)
+-- #############################################################################
+-- # QUERY 03 OF 13: 6e
+-- # INFORMATION NEEDED: Storage object counts and sizes
+-- #############################################################################
 -- PREREQUISITES:
 --   1. Section 6a Step 1 confirms storage.objects is 'PRESENT'.
 --   2. Section 6a Step 3 returns 'READY - all referenced storage.objects columns confirmed'.
 -- If either prerequisite fails or any referenced column is missing, SKIP this query entirely.
 -- Protected with 18-digit numeric regex to prevent syntax casting errors and bigint overflow.
 -- ---------------------------------------------------------------------------
+-- NOTE: Protected with 18-digit numeric regex to prevent syntax casting errors and bigint overflow.
+-- -----------------------------------------------------------------------------
+-- >>> [START OF QUERY 03: 6e] <<<
 SELECT
   bucket_id,
   COUNT(*)                        AS total_objects,
@@ -126,6 +171,8 @@ FROM storage.objects
 WHERE bucket_id IN ('property-images', 'property-documents')
 GROUP BY bucket_id
 ORDER BY bucket_id;
+-- <<< [END OF QUERY 03: 6e] >>>
+-- -----------------------------------------------------------------------------
 
 
 -- =============================================================================
@@ -137,12 +184,19 @@ ORDER BY bucket_id;
 -- =============================================================================
 -- ---------------------------------------------------------------------------
 -- 6f. [CONDITIONAL] Sample of 50 storage objects with strict 0005 validation
+-- #############################################################################
+-- # QUERY 04 OF 13: 6f
+-- # INFORMATION NEEDED: Sample Storage objects and validation
+-- #############################################################################
 -- PREREQUISITES:
 --   1. Section 6a Step 1 confirms storage.objects is 'PRESENT'.
 --   2. Section 6a Step 3 returns 'READY - all referenced storage.objects columns confirmed'.
 -- If either prerequisite fails or any referenced column is missing, SKIP this query entirely.
 -- Evaluates path regex, allowed MIME types, and size boundaries per migration 0005.
 -- ---------------------------------------------------------------------------
+-- NOTE: Evaluates path regex, allowed MIME types, and size boundaries per migration 0005.
+-- -----------------------------------------------------------------------------
+-- >>> [START OF QUERY 04: 6f] <<<
 SELECT
   id,
   bucket_id,
@@ -186,6 +240,8 @@ FROM storage.objects
 WHERE bucket_id IN ('property-images', 'property-documents')
 ORDER BY created_at DESC
 LIMIT 50;
+-- <<< [END OF QUERY 04: 6f] >>>
+-- -----------------------------------------------------------------------------
 
 
 -- =============================================================================
@@ -197,12 +253,19 @@ LIMIT 50;
 -- =============================================================================
 -- ---------------------------------------------------------------------------
 -- 6g. [CONDITIONAL] Count of storage objects failing migration 0005 checks
+-- #############################################################################
+-- # QUERY 05 OF 13: 6g
+-- # INFORMATION NEEDED: Invalid Storage object totals
+-- #############################################################################
 -- PREREQUISITES:
 --   1. Section 6a Step 1 confirms storage.objects is 'PRESENT'.
 --   2. Section 6a Step 3 returns 'READY - all referenced storage.objects columns confirmed'.
 -- If either prerequisite fails or any referenced column is missing, SKIP this query entirely.
 -- Fully counts NULLs as invalid and uses sequential short-circuiting CASE to prevent cast errors.
 -- ---------------------------------------------------------------------------
+-- NOTE: Fully counts NULLs as invalid and uses sequential short-circuiting CASE to prevent cast errors.
+-- -----------------------------------------------------------------------------
+-- >>> [START OF QUERY 05: 6g] <<<
 SELECT
   bucket_id,
   COUNT(*)                               AS total_objects,
@@ -242,6 +305,8 @@ FROM storage.objects
 WHERE bucket_id IN ('property-images', 'property-documents')
 GROUP BY bucket_id
 ORDER BY bucket_id;
+-- <<< [END OF QUERY 05: 6g] >>>
+-- -----------------------------------------------------------------------------
 
 
 -- =============================================================================
@@ -253,6 +318,14 @@ ORDER BY bucket_id;
 -- Step 2: [CONDITIONAL] Audit property_images records
 -- PREREQUISITE: Run ONLY if Step 1 returns 'READY - all referenced tables and columns confirmed'.
 -- If Step 1 reports missing tables or columns, SKIP this query entirely.
+-- #############################################################################
+-- # QUERY 06 OF 13: 7c_step2
+-- # INFORMATION NEEDED: Property image records
+-- #############################################################################
+-- PREREQUISITES:
+--   Section 7c Step 1 returns 'READY - all referenced tables and columns confirmed'.
+-- -----------------------------------------------------------------------------
+-- >>> [START OF QUERY 06: 7c_step2] <<<
 SELECT
   COUNT(*) AS total_image_records,
   COUNT(*) FILTER (WHERE p.id IS NOT NULL) AS records_with_matching_property,
@@ -283,6 +356,8 @@ SELECT
   ) AS fully_compliant_records
 FROM public.property_images pi
 LEFT JOIN public.properties p ON p.id = pi.property_id;
+-- <<< [END OF QUERY 06: 7c_step2] >>>
+-- -----------------------------------------------------------------------------
 
 
 -- =============================================================================
@@ -294,6 +369,14 @@ LEFT JOIN public.properties p ON p.id = pi.property_id;
 -- Step 2: [CONDITIONAL] Audit property_documents records
 -- PREREQUISITE: Run ONLY if Step 1 returns 'READY - all referenced tables and columns confirmed'.
 -- If Step 1 reports missing tables or columns, SKIP this query entirely.
+-- #############################################################################
+-- # QUERY 07 OF 13: 7d_step2
+-- # INFORMATION NEEDED: Property document records
+-- #############################################################################
+-- PREREQUISITES:
+--   Section 7d Step 1 returns 'READY - all referenced tables and columns confirmed'.
+-- -----------------------------------------------------------------------------
+-- >>> [START OF QUERY 07: 7d_step2] <<<
 SELECT
   COUNT(*) AS total_document_records,
   COUNT(*) FILTER (WHERE p.id IS NOT NULL) AS records_with_matching_property,
@@ -324,6 +407,8 @@ SELECT
   ) AS fully_compliant_records
 FROM public.property_documents pd
 LEFT JOIN public.properties p ON p.id = pd.property_id;
+-- <<< [END OF QUERY 07: 7d_step2] >>>
+-- -----------------------------------------------------------------------------
 
 
 -- =============================================================================
@@ -335,12 +420,18 @@ LEFT JOIN public.properties p ON p.id = pd.property_id;
 -- =============================================================================
 -- ---------------------------------------------------------------------------
 -- 9b. [CONDITIONAL] Storage Buckets Configuration Matrix
+-- #############################################################################
+-- # QUERY 08 OF 13: 9b
+-- # INFORMATION NEEDED: Storage bucket configuration comparison
+-- #############################################################################
 -- PREREQUISITES:
 --   1. Section 6a Step 1 confirms storage.buckets is 'PRESENT'.
 --   2. Section 6a Step 2 returns 'READY - all referenced storage.buckets columns confirmed'.
 -- If storage.buckets is absent or columns differ, SKIP this query entirely.
 -- Separated from Section 9a to prevent unresolved-relation parse errors.
 -- ---------------------------------------------------------------------------
+-- -----------------------------------------------------------------------------
+-- >>> [START OF QUERY 08: 9b] <<<
 SELECT
   expected.migration,
   expected.expected_object,
@@ -384,6 +475,8 @@ FROM (VALUES
   ('0005', 'bucket.property-documents', 'STORAGE BUCKET', 'Verifies public=false, size_limit=15MB, and allowed PDF MIME type in storage.buckets')
 ) AS expected(migration, expected_object, object_type, audit_detail)
 ORDER BY expected.expected_object;
+-- <<< [END OF QUERY 08: 9b] >>>
+-- -----------------------------------------------------------------------------
 
 
 -- =============================================================================
@@ -394,12 +487,22 @@ ORDER BY expected.expected_object;
 -- =============================================================================
 -- Step 2: [CONDITIONAL] Properties status breakdown
 -- PREREQUISITE: Run ONLY if Step 1 returns 'READY'. If missing, SKIP this query.
+-- #############################################################################
+-- # QUERY 09 OF 13: 11a_step2
+-- # INFORMATION NEEDED: Property status breakdown
+-- #############################################################################
+-- PREREQUISITES:
+--   Section 11a Step 1 returns 'READY'.
+-- -----------------------------------------------------------------------------
+-- >>> [START OF QUERY 09: 11a_step2] <<<
 SELECT
   status,
   COUNT(*) AS count
 FROM public.properties
 GROUP BY status
 ORDER BY status;
+-- <<< [END OF QUERY 09: 11a_step2] >>>
+-- -----------------------------------------------------------------------------
 
 
 -- =============================================================================
@@ -410,11 +513,21 @@ ORDER BY status;
 -- =============================================================================
 -- Step 2: [CONDITIONAL] Agent profiles count
 -- PREREQUISITE: Run ONLY if Step 1 returns 'READY'. If missing, SKIP this query.
+-- #############################################################################
+-- # QUERY 10 OF 13: 11b_step2
+-- # INFORMATION NEEDED: Agent profile counts
+-- #############################################################################
+-- PREREQUISITES:
+--   Section 11b Step 1 returns 'READY'.
+-- -----------------------------------------------------------------------------
+-- >>> [START OF QUERY 10: 11b_step2] <<<
 SELECT
   COUNT(*)                                            AS total_agent_profiles,
   COUNT(*) FILTER (WHERE display_name IS NOT NULL)    AS with_display_name,
   COUNT(*) FILTER (WHERE avatar_url   IS NOT NULL)    AS with_avatar_url
 FROM public.agent_profiles;
+-- <<< [END OF QUERY 10: 11b_step2] >>>
+-- -----------------------------------------------------------------------------
 
 
 -- =============================================================================
@@ -425,12 +538,22 @@ FROM public.agent_profiles;
 -- =============================================================================
 -- Step 2: [CONDITIONAL] Agent verifications breakdown
 -- PREREQUISITE: Run ONLY if Step 1 returns 'READY'. If missing, SKIP this query.
+-- #############################################################################
+-- # QUERY 11 OF 13: 11c_step2
+-- # INFORMATION NEEDED: Agent verification breakdown
+-- #############################################################################
+-- PREREQUISITES:
+--   Section 11c Step 1 returns 'READY'.
+-- -----------------------------------------------------------------------------
+-- >>> [START OF QUERY 11: 11c_step2] <<<
 SELECT
   status,
   COUNT(*) AS count
 FROM public.agent_verifications
 GROUP BY status
 ORDER BY status;
+-- <<< [END OF QUERY 11: 11c_step2] >>>
+-- -----------------------------------------------------------------------------
 
 
 -- =============================================================================
@@ -441,9 +564,19 @@ ORDER BY status;
 -- =============================================================================
 -- Step 2: [CONDITIONAL] Property images count
 -- PREREQUISITE: Run ONLY if Step 1 returns 'READY'. If missing, SKIP this query.
+-- #############################################################################
+-- # QUERY 12 OF 13: 11d_step2
+-- # INFORMATION NEEDED: Total property images
+-- #############################################################################
+-- PREREQUISITES:
+--   Section 11d Step 1 returns 'READY'.
+-- -----------------------------------------------------------------------------
+-- >>> [START OF QUERY 12: 11d_step2] <<<
 SELECT
   COUNT(*) AS total_images
 FROM public.property_images;
+-- <<< [END OF QUERY 12: 11d_step2] >>>
+-- -----------------------------------------------------------------------------
 
 
 -- =============================================================================
@@ -454,9 +587,22 @@ FROM public.property_images;
 -- =============================================================================
 -- Step 2: [CONDITIONAL] Property documents count
 -- PREREQUISITE: Run ONLY if Step 1 returns 'READY'. If missing, SKIP this query.
+-- #############################################################################
+-- # QUERY 13 OF 13: 11e_step2
+-- # INFORMATION NEEDED: Total property documents
+-- #############################################################################
+-- PREREQUISITES:
+--   Section 11e Step 1 returns 'READY'.
+-- -----------------------------------------------------------------------------
+-- >>> [START OF QUERY 13: 11e_step2] <<<
 SELECT
   COUNT(*) AS total_documents
 FROM public.property_documents;
+-- <<< [END OF QUERY 13: 11e_step2] >>>
+-- -----------------------------------------------------------------------------
 
 -- END OF GROUP B READY QUERIES
 
+-- =============================================================================
+-- END OF GROUP B READY AUDIT SCRIPT (13 OF 13 QUERIES)
+-- =============================================================================
