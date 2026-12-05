@@ -427,6 +427,7 @@ declare
     'Propvault public documents for verified properties'
   ];
   required_tokens text[];
+  policy_expression text;
 begin
   for existing_policy in
     select policyname, cmd, roles, qual, with_check

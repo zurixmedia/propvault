@@ -1,21 +1,21 @@
 -- =============================================================================
 -- PROPVault — Production Database State Audit
--- GROUP A: UNCONDITIONAL SYSTEM CATALOG & PREREQUISITE CHECKS
+-- GROUP A: CATALOG & PREREQUISITE CHECKS
 -- Target: Supabase Production Project "Propvault" (Target ref: ncrbfaecagvmgpvyepvy)
 --
 -- STRICT SAFETY GUARANTEES:
---   1. READ-ONLY: Contains only SELECT statements querying system catalogs.
---   2. ZERO DATA TABLE QUERIES: Contains ZERO queries reading application or
---      Storage data rows. It queries ONLY PostgreSQL system catalogs (pg_catalog)
---      and information_schema.
---   3. SAFE FOR BATCH EXECUTION: Safe to execute entirely in one go in the
---      Supabase SQL Editor. It will NEVER fail with "relation does not exist"
---      even if application tables, schemas, or storage buckets are missing.
+--   1. READ-ONLY: Contains only SELECT statements; includes catalog and Storage inventory queries.
+--   2. CATALOG AND STORAGE INVENTORY: Catalog checks use PostgreSQL system views.
+--      Storage inventory queries read storage.buckets and storage.objects rows.
+--      Skip them if their relation or column prerequisites are missing.
+--   3. PREREQUISITE-DEPENDENT: Catalog checks are unconditional. Queries that
+--      read storage.buckets or storage.objects require those relations and the
+--      listed columns to be present; skip them when their prerequisites fail.
 --   4. PREREQUISITE GATEWAY: Outputs readiness status for Group B queries.
 --
 -- Execution Instructions:
---   - Paste the entire contents of this file into the Supabase SQL Editor and click Run.
---   - Review the output table by table.
+--   - Run the catalog checks and review the output table by table.
+--   - Run Storage inventory queries only when their prerequisite checks pass.
 --   - Use the results of these prerequisite checks to determine which queries
 --     in 'production_state_audit_group_b.sql' are safe to run.
 -- =============================================================================
@@ -584,7 +584,7 @@ ORDER BY policyname;
 -- 7a. [UNCONDITIONAL] Comprehensive audit of property_documents.visibility
 -- Always returns exactly one diagnostic row even if table or column is absent.
 -- Evaluates column existence, type, nullability, default, and check constraint.
--- If the exact normalized definition cannot be established, reports NOT VERIFIABLE.
+-- Reports NOT MATCHING when the named constraint is absent or its exact definition differs.
 -- ---------------------------------------------------------------------------
 SELECT
   'property_documents.visibility' AS target,
@@ -609,7 +609,7 @@ SELECT
       WHERE ns.nspname = 'public' AND cls.relname = 'property_documents'
         AND con.contype = 'c'
         AND con.conname = 'propvault_property_documents_visibility_check'
-    ) THEN 'MISSING_CHECK_CONSTRAINT'
+    ) THEN 'NOT MATCHING'
     WHEN (
       SELECT pg_get_constraintdef(con.oid)
       FROM pg_constraint con
@@ -619,12 +619,8 @@ SELECT
         AND con.contype = 'c'
         AND con.conname = 'propvault_property_documents_visibility_check'
       LIMIT 1
-    ) IN (
-      'CHECK ((visibility = ANY (ARRAY[''PRIVATE''::text, ''PUBLIC''::text])))',
-      'CHECK (visibility = ANY (ARRAY[''PRIVATE''::text, ''PUBLIC''::text]))',
-      'CHECK (visibility IN (''PRIVATE'', ''PUBLIC''))'
-    ) THEN 'MATCH'
-    ELSE 'NOT VERIFIABLE - constraint exists under expected name but deparsed AST requires manual review'
+    ) = 'CHECK ((visibility = ANY (ARRAY[''PRIVATE''::text, ''PUBLIC''::text])))' THEN 'MATCH'
+    ELSE 'NOT MATCHING'
   END AS status,
   (SELECT column_default FROM information_schema.columns WHERE table_schema='public' AND table_name='property_documents' AND column_name='visibility') AS current_default,
   (SELECT is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name='property_documents' AND column_name='visibility') AS current_nullable,
@@ -781,7 +777,7 @@ SELECT
   END AS propvault_admin_memberships_status;
 
 
--- 8e. propvault_admin_memberships columns and count
+-- 8e. propvault_admin_memberships columns
 -- Step 1: [UNCONDITIONAL] Columns
 SELECT
   column_name,
@@ -883,7 +879,7 @@ SELECT
 
 
 -- =============================================================================
--- SECTION 9 - SELECTED OBJECT & MIGRATION STATE VERIFICATION MATRIX
+-- SECTION 9 - SELECTED MIGRATION OBJECT CHECKS
 -- =============================================================================
 -- SECTION 9a: [UNCONDITIONAL CATALOG MATRIX]
 -- Evaluates selected key database objects, enums, triggers, RPCs, and security

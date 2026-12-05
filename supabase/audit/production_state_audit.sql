@@ -13,13 +13,13 @@
 -- EXECUTION STRUCTURE & RUN ORDER:
 --   The script is divided into two distinct groups to prevent statement aborts:
 --
---   [GROUP A - UNCONDITIONAL CATALOG INSPECTIONS]:
---     Strictly read-only catalog inspections querying PostgreSQL system views
---     and catalog tables (pg_class, pg_proc, pg_constraint, pg_policies,
+--   [GROUP A - CATALOG AND PREREQUISITE INSPECTIONS]:
+--     Strictly read-only PostgreSQL catalog inspections plus Storage inventory.
+--     Catalog inspections query system views (pg_class, pg_proc, pg_constraint, pg_policies,
 --     pg_trigger, pg_type, pg_enum, pg_indexes, information_schema).
---     These queries contain ZERO references to application or Storage data tables.
---     Safe to execute in a single batch regardless of what application tables or
---     Storage extensions exist in the production database.
+--     Catalog checks are unconditional. Queries that read storage.buckets or
+--     storage.objects require those relations and the listed columns to exist;
+--     skip them when their prerequisites fail.
 --     Sections: 1a, 1b (Steps 1 & 2), 2a-2g, 3a-3c, 4a, 5a-5g, 6a (Steps 1-3), 6d, 7a,
 --               7c (Step 1), 7d (Step 1), 7e (Steps 1 & 2), 7f (Step 1),
 --               8a, 8b, 8d, 8e (Step 1), 8f, 8g (Step 1), 8h, 8i, 8j,
@@ -794,7 +794,7 @@ ORDER BY bucket_id;
 -- 7a. [UNCONDITIONAL] Comprehensive audit of property_documents.visibility
 -- Always returns exactly one diagnostic row even if table or column is absent.
 -- Evaluates column existence, type, nullability, default, and check constraint.
--- If the exact normalized definition cannot be established, reports NOT VERIFIABLE.
+-- Reports NOT MATCHING when the named constraint is absent or its exact definition differs.
 -- ---------------------------------------------------------------------------
 SELECT
   'property_documents.visibility' AS target,
@@ -819,7 +819,7 @@ SELECT
       WHERE ns.nspname = 'public' AND cls.relname = 'property_documents'
         AND con.contype = 'c'
         AND con.conname = 'propvault_property_documents_visibility_check'
-    ) THEN 'MISSING_CHECK_CONSTRAINT'
+    ) THEN 'NOT MATCHING'
     WHEN (
       SELECT pg_get_constraintdef(con.oid)
       FROM pg_constraint con
@@ -829,12 +829,8 @@ SELECT
         AND con.contype = 'c'
         AND con.conname = 'propvault_property_documents_visibility_check'
       LIMIT 1
-    ) IN (
-      'CHECK ((visibility = ANY (ARRAY[''PRIVATE''::text, ''PUBLIC''::text])))',
-      'CHECK (visibility = ANY (ARRAY[''PRIVATE''::text, ''PUBLIC''::text]))',
-      'CHECK (visibility IN (''PRIVATE'', ''PUBLIC''))'
-    ) THEN 'MATCH'
-    ELSE 'NOT VERIFIABLE - constraint exists under expected name but deparsed AST requires manual review'
+    ) = 'CHECK ((visibility = ANY (ARRAY[''PRIVATE''::text, ''PUBLIC''::text])))' THEN 'MATCH'
+    ELSE 'NOT MATCHING'
   END AS status,
   (SELECT column_default FROM information_schema.columns WHERE table_schema='public' AND table_name='property_documents' AND column_name='visibility') AS current_default,
   (SELECT is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name='property_documents' AND column_name='visibility') AS current_nullable,
@@ -1229,7 +1225,7 @@ SELECT
 
 
 -- =============================================================================
--- SECTION 9 - SELECTED OBJECT & MIGRATION STATE VERIFICATION MATRIX
+-- SECTION 9 - SELECTED MIGRATION OBJECT CHECKS
 -- =============================================================================
 -- SECTION 9a: [UNCONDITIONAL CATALOG MATRIX]
 -- Evaluates selected key database objects, enums, triggers, RPCs, and security
@@ -1260,7 +1256,7 @@ SELECT
           WHERE n.nspname = 'public' AND t.typname = 'listing_type'
         ) THEN 'MISSING'
         WHEN (
-          SELECT array_agg(e.enumlabel ORDER BY e.enumsortorder)
+          SELECT array_agg(e.enumlabel::text ORDER BY e.enumsortorder)
           FROM pg_enum e
           JOIN pg_type t ON t.oid = e.enumtypid
           JOIN pg_namespace n ON n.oid = t.typnamespace
@@ -1278,7 +1274,7 @@ SELECT
           WHERE n.nspname = 'public' AND t.typname = 'property_status'
         ) THEN 'MISSING'
         WHEN (
-          SELECT array_agg(e.enumlabel ORDER BY e.enumsortorder)
+          SELECT array_agg(e.enumlabel::text ORDER BY e.enumsortorder)
           FROM pg_enum e
           JOIN pg_type t ON t.oid = e.enumtypid
           JOIN pg_namespace n ON n.oid = t.typnamespace
@@ -1296,7 +1292,7 @@ SELECT
           WHERE n.nspname = 'public' AND t.typname = 'disclosure_status'
         ) THEN 'MISSING'
         WHEN (
-          SELECT array_agg(e.enumlabel ORDER BY e.enumsortorder)
+          SELECT array_agg(e.enumlabel::text ORDER BY e.enumsortorder)
           FROM pg_enum e
           JOIN pg_type t ON t.oid = e.enumtypid
           JOIN pg_namespace n ON n.oid = t.typnamespace
@@ -1314,7 +1310,7 @@ SELECT
           WHERE n.nspname = 'public' AND t.typname = 'issue_severity'
         ) THEN 'MISSING'
         WHEN (
-          SELECT array_agg(e.enumlabel ORDER BY e.enumsortorder)
+          SELECT array_agg(e.enumlabel::text ORDER BY e.enumsortorder)
           FROM pg_enum e
           JOIN pg_type t ON t.oid = e.enumtypid
           JOIN pg_namespace n ON n.oid = t.typnamespace
@@ -1332,7 +1328,7 @@ SELECT
           WHERE n.nspname = 'public' AND t.typname = 'verification_status'
         ) THEN 'MISSING'
         WHEN (
-          SELECT array_agg(e.enumlabel ORDER BY e.enumsortorder)
+          SELECT array_agg(e.enumlabel::text ORDER BY e.enumsortorder)
           FROM pg_enum e
           JOIN pg_type t ON t.oid = e.enumtypid
           JOIN pg_namespace n ON n.oid = t.typnamespace
