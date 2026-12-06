@@ -1,6 +1,6 @@
 -- Apply this migration only after 0005 and 0006 succeed in the normal order.
 -- It does not change listing publication rules or grant direct reviewer writes.
-
+begin;
 do $$
 declare
   guarded_policy_count integer;
@@ -813,3 +813,4 @@ end;
 $$;
 revoke all on function public.admin_review_agent_application(uuid, text, text, text) from public, anon;
 grant execute on function public.admin_review_agent_application(uuid, text, text, text) to authenticated;
+commit;
